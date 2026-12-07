@@ -1,0 +1,1647 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+      content="width=device-width, initial-scale=1.0">
+
+<title>Botanical World</title>
+
+<style>
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+:root {
+    --cream: #f3e7d6;
+    --gold: #cbb48a;
+    --muted: #9db0a1;
+}
+
+body {
+
+    min-height: 100vh;
+
+    background:
+        radial-gradient(
+            ellipse at 15% 10%,
+            #233c2c,
+            transparent 50%
+        ),
+        radial-gradient(
+            ellipse at 90% 90%,
+            #20362c,
+            transparent 45%
+        ),
+        #0b1510;
+
+    color: var(--cream);
+
+    font-family: Georgia, serif;
+}
+
+nav {
+
+    max-width: 1500px;
+    margin: auto;
+
+    padding: 26px 6%;
+
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    border-bottom:
+        1px solid rgba(255,255,255,0.09);
+}
+
+.logo {
+
+    color: var(--gold);
+    letter-spacing: 3px;
+    font-size: 16px;
+}
+
+.nav-caption {
+
+    color: var(--muted);
+    font-family: Arial, sans-serif;
+    font-size: 10px;
+    letter-spacing: 2px;
+}
+
+.hero {
+
+    text-align: center;
+
+    padding: 75px 20px 55px;
+
+    animation: fadeIn 1s ease both;
+}
+
+.eyebrow {
+
+    color: var(--gold);
+
+    font-family: Arial, sans-serif;
+    font-size: 11px;
+    letter-spacing: 4px;
+
+    margin-bottom: 22px;
+}
+
+.hero h1 {
+
+    font-size: clamp(40px, 6vw, 82px);
+    font-weight: normal;
+
+    line-height: 1.1;
+}
+
+.hero h1 em {
+
+    color: var(--gold);
+}
+
+.hero p {
+
+    color: var(--muted);
+
+    font-family: Arial, sans-serif;
+    font-size: 14px;
+
+    line-height: 1.8;
+
+    max-width: 580px;
+    margin: 24px auto;
+}
+
+.hero-line {
+
+    height: 1px;
+    width: 70px;
+
+    background: var(--gold);
+
+    margin: 30px auto 0;
+}
+
+.collection {
+
+    max-width: 1400px;
+
+    margin: auto;
+    padding: 0 5% 70px;
+}
+
+.collection-title {
+
+    font-size: 25px;
+    font-weight: normal;
+
+    margin-bottom: 24px;
+}
+
+.flower-grid {
+
+    display: grid;
+
+    grid-template-columns:
+        repeat(4, minmax(0, 1fr));
+
+    gap: 22px;
+}
+
+.flower-card {
+
+    background: #14231b;
+
+    border: 1px solid
+        rgba(203,180,138,0.22);
+
+    border-radius: 18px;
+    overflow: hidden;
+
+    transition:
+        transform 0.35s,
+        border-color 0.35s,
+        box-shadow 0.35s;
+
+    animation: fadeIn 1s ease both;
+}
+
+.flower-card:hover {
+
+    transform: translateY(-8px);
+
+    border-color: var(--gold);
+
+    box-shadow:
+        0 20px 40px rgba(0,0,0,0.35);
+}
+
+.art {
+
+    height: 285px;
+
+    position: relative;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    overflow: hidden;
+}
+
+.spider {
+
+    background: radial-gradient(
+        circle,
+        #632332,
+        #190f15 78%
+    );
+}
+
+.lotus {
+
+    background: radial-gradient(
+        circle,
+        #415a65,
+        #142821 78%
+    );
+}
+
+.sakura {
+
+    background: radial-gradient(
+        circle,
+        #77505e,
+        #241b26 78%
+    );
+}
+
+.passion {
+
+    background: radial-gradient(
+        circle,
+        #514276,
+        #19152c 78%
+    );
+}
+
+.art canvas {
+
+    width: 100%;
+    height: 100%;
+
+    transition: transform 0.6s;
+}
+
+.flower-card:hover canvas {
+
+    transform: scale(1.07);
+}
+
+.number {
+
+    position: absolute;
+
+    top: 17px;
+    left: 17px;
+
+    color: rgba(255,255,255,0.6);
+
+    font-size: 12px;
+    letter-spacing: 2px;
+}
+
+.status {
+
+    position: absolute;
+
+    right: 12px;
+    top: 15px;
+
+    padding: 7px 10px;
+
+    border: 1px solid
+        rgba(255,255,255,0.2);
+
+    border-radius: 30px;
+
+    font-size: 9px;
+    font-family: Arial, sans-serif;
+
+    color: #c0dcca;
+
+    background: rgba(0,0,0,0.25);
+}
+
+.content {
+
+    padding: 23px 20px;
+}
+
+.content h2 {
+
+    font-size: 24px;
+    font-weight: normal;
+
+    margin-bottom: 8px;
+}
+
+.subtitle {
+
+    color: var(--gold);
+
+    font-size: 14px;
+    font-style: italic;
+}
+
+.description {
+
+    color: var(--muted);
+
+    font-family: Arial, sans-serif;
+    font-size: 12px;
+
+    line-height: 1.8;
+
+    margin: 18px 0;
+
+    min-height: 65px;
+}
+
+.explore {
+
+    display: flex;
+
+    justify-content: space-between;
+    align-items: center;
+
+    padding: 13px 15px;
+
+    border: 1px solid
+        rgba(203,180,138,0.5);
+
+    border-radius: 8px;
+
+    font-size: 11px;
+    letter-spacing: 1.5px;
+
+    font-family: Arial, sans-serif;
+
+    text-decoration: none;
+
+    color: var(--cream);
+
+    transition: all 0.3s;
+}
+
+a.explore:hover {
+
+    background: var(--gold);
+
+    color: #14231b;
+}
+
+.disabled {
+
+    opacity: 0.35;
+}
+
+.guide {
+
+    max-width: 1100px;
+
+    margin: 0 auto 50px;
+    padding: 35px;
+
+    display: flex;
+    flex-wrap: wrap;
+
+    justify-content: space-around;
+
+    gap: 35px;
+
+    text-align: center;
+
+    border-top: 1px solid
+        rgba(203,180,138,0.2);
+
+    border-bottom: 1px solid
+        rgba(203,180,138,0.2);
+}
+
+.guide-item span {
+
+    font-size: 30px;
+}
+
+.guide-item h3 {
+
+    font-weight: normal;
+
+    margin: 12px 0;
+}
+
+.guide-item p {
+
+    font-size: 12px;
+
+    color: var(--muted);
+
+    font-family: Arial, sans-serif;
+}
+
+footer {
+
+    padding: 30px;
+
+    text-align: center;
+
+    color: var(--muted);
+
+    font-size: 11px;
+
+    letter-spacing: 2px;
+
+    line-height: 2;
+}
+
+@keyframes fadeIn {
+
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (max-width: 1050px) {
+
+    .flower-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (max-width: 550px) {
+
+    .flower-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .nav-caption {
+        display: none;
+    }
+
+    .hero {
+        padding-top: 50px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    * {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+
+
+.sunflower {
+
+    background: radial-gradient(
+
+        circle at 50% 45%,
+
+        #685126,
+
+        #332b19 55%,
+
+        #171e15 95%
+    );
+}
+
+
+</style>
+
+</head>
+
+<body>
+
+<nav>
+
+    <div class="logo">
+        &#10047; BOTANICAL WORLD
+    </div>
+
+    <div class="nav-caption">
+        NATURE &times; ART &times; TECHNOLOGY
+    </div>
+
+</nav>
+
+<header class="hero">
+
+    <div class="eyebrow">
+        AN INTERACTIVE DIGITAL GARDEN
+    </div>
+
+    <h1>
+        Nature at Your<br>
+        <em>Fingertips.</em>
+    </h1>
+
+    <p>
+        A world where flowers come to life
+        through the movement of your hands.
+        Choose a flower and discover its magic.
+    </p>
+
+    <div class="hero-line"></div>
+
+</header>
+
+<main class="collection">
+
+    <h2 class="collection-title">
+        The Botanical Collection
+    </h2>
+
+    <div class="flower-grid">
+
+        <!-- SPIDER LILY -->
+
+        <article class="flower-card">
+
+            <div class="art spider">
+
+                <canvas id="spiderArt"
+                        width="500"
+                        height="500"></canvas>
+
+                <span class="number">01</span>
+
+                <span class="status">
+                    AVAILABLE
+                </span>
+
+            </div>
+
+            <div class="content">
+
+                <h2>Red Spider Lily</h2>
+
+                <div class="subtitle">
+                    Crimson Awakening
+                </div>
+
+                <p class="description">
+                    Dramatic crimson blossoms,
+                    graceful branching stems,
+                    and glowing golden stamens.
+                </p>
+
+                <a class="explore"
+                   href="spider_experience.html">
+
+                    EXPLORE <span>&#8594;</span>
+
+                </a>
+
+            </div>
+
+        </article>
+
+
+        <!-- LOTUS -->
+
+        <article class="flower-card">
+
+            <div class="art lotus">
+
+                <canvas id="lotusArt"
+                        width="500"
+                        height="500"></canvas>
+
+                <span class="number">02</span>
+
+                <span class="status">
+                    AVAILABLE
+                </span>
+
+            </div>
+
+            <div class="content">
+
+                <h2>Lotus</h2>
+
+                <div class="subtitle">
+                    Crystal Awakening
+                </div>
+
+                <p class="description">
+                    Pink blossoms, delicate dew,
+                    water ripples, and magical
+                    blue crystal butterflies.
+                </p>
+
+                <a class="explore"
+                   href="lotus_experience.html">
+
+                    EXPLORE <span>&#8594;</span>
+
+                </a>
+
+            </div>
+
+        </article>
+
+
+        
+
+        <!-- SUNFLOWER -->
+
+        <article class="flower-card">
+
+            <div class="art sunflower">
+
+                <canvas id="sunflowerArt"
+                        width="500"
+                        height="500"></canvas>
+
+                <span class="number">03</span>
+
+                <span class="status">
+                    AVAILABLE
+                </span>
+
+            </div>
+
+            <div class="content">
+
+                <h2>Sunflower</h2>
+
+                <div class="subtitle">
+                    Golden Elegance
+                </div>
+
+                <p class="description">
+                    Golden rotating petals,
+                    intricate spiral seeds,
+                    and graceful hand-follow motion.
+                </p>
+
+                <a class="explore"
+                   href="sunflower_elegance.html">
+
+                    EXPLORE <span>&#8594;</span>
+
+                </a>
+
+            </div>
+
+        </article>
+
+
+
+
+        <!-- PASSION FLOWER -->
+
+        <article class="flower-card">
+
+            <div class="art passion">
+
+                <canvas id="passionArt"
+                        width="500"
+                        height="500"></canvas>
+
+                <span class="number">04</span>
+
+                <span class="status">
+                    COMING SOON
+                </span>
+
+            </div>
+
+            <div class="content">
+
+                <h2>Passion Flower</h2>
+
+                <div class="subtitle">
+                    Celestial Bloom
+                </div>
+
+                <p class="description">
+                    Intricate violet petals
+                    and luminous botanical
+                    patterns.
+                </p>
+
+                <div class="explore disabled">
+                    COMING SOON
+                </div>
+
+            </div>
+
+        </article>
+
+    </div>
+
+</main>
+
+<section class="guide">
+
+    <div class="guide-item">
+
+        <span>&#9756;</span>
+
+        <h3>Grow</h3>
+
+        <p>Control growth with your left hand.</p>
+
+    </div>
+
+    <div class="guide-item">
+
+        <span>&#10047;</span>
+
+        <h3>Bloom</h3>
+
+        <p>Control blooming with your right hand.</p>
+
+    </div>
+
+    <div class="guide-item">
+
+        <span>&#10023;</span>
+
+        <h3>Discover</h3>
+
+        <p>Explore each flower's unique magic.</p>
+
+    </div>
+
+</section>
+
+<footer>
+
+    BOTANICAL WORLD<br>
+    A PERSONAL CREATIVE TECHNOLOGY PROJECT
+
+</footer>
+
+<script>
+
+// =====================================
+// PROCEDURAL FLOWER ILLUSTRATIONS
+// =====================================
+
+function context(id) {
+
+    return document.getElementById(id)
+        .getContext("2d");
+}
+
+function petal(ctx, angle, length, width,
+               colors, curl = 0) {
+
+    ctx.save();
+
+    ctx.rotate(angle);
+
+    const gradient =
+        ctx.createLinearGradient(
+            0, 0, 0, -length
+        );
+
+    colors.forEach((color, i) => {
+
+        gradient.addColorStop(
+            i / (colors.length - 1),
+            color
+        );
+    });
+
+    ctx.fillStyle = gradient;
+
+    ctx.beginPath();
+
+    ctx.moveTo(0, 0);
+
+    ctx.bezierCurveTo(
+        -width, -length * 0.35,
+        -width, -length * 0.8,
+        curl, -length
+    );
+
+    ctx.bezierCurveTo(
+        width, -length * 0.8,
+        width, -length * 0.3,
+        0, 0
+    );
+
+    ctx.fill();
+
+    ctx.restore();
+}
+
+
+// =====================================
+// RED SPIDER LILY
+// =====================================
+
+function drawSpider() {
+
+    const ctx = context("spiderArt");
+
+    ctx.clearRect(0, 0, 500, 500);
+
+    ctx.strokeStyle = "#60885a";
+    ctx.lineWidth = 5;
+
+    ctx.beginPath();
+
+    ctx.moveTo(250, 500);
+
+    ctx.quadraticCurveTo(
+        230, 350, 250, 245
+    );
+
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(250, 225);
+
+    for (let i = 0; i < 12; i++) {
+
+        petal(
+            ctx,
+            i * Math.PI / 6,
+            127,
+            27,
+            ["#740c22", "#dc2144", "#ff5364"],
+            23
+        );
+    }
+
+    for (let i = 0; i < 18; i++) {
+
+        ctx.save();
+
+        ctx.rotate(
+            i * Math.PI * 2 / 18
+        );
+
+        ctx.strokeStyle = "#ff4259";
+        ctx.lineWidth = 2.2;
+
+        ctx.beginPath();
+
+        ctx.moveTo(0, 0);
+
+        ctx.bezierCurveTo(
+            25, -50,
+            -55, -110,
+            -25, -173
+        );
+
+        ctx.stroke();
+
+        ctx.shadowBlur = 9;
+        ctx.shadowColor = "#ffcc73";
+
+        ctx.fillStyle = "#ffdb8a";
+
+        ctx.beginPath();
+
+        ctx.ellipse(
+            -25, -173,
+            2.8, 5,
+            0, 0, Math.PI * 2
+        );
+
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    ctx.restore();
+}
+
+
+// =====================================
+// LOTUS
+// =====================================
+
+function drawLotus() {
+
+    const ctx = context("lotusArt");
+
+    ctx.clearRect(0, 0, 500, 500);
+
+    ctx.strokeStyle = "#669568";
+    ctx.lineWidth = 5;
+
+    ctx.beginPath();
+    ctx.moveTo(250, 470);
+    ctx.lineTo(250, 245);
+    ctx.stroke();
+
+    for (let i = 0; i < 3; i++) {
+
+        ctx.strokeStyle =
+            "rgba(170,220,235,0.25)";
+
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+
+        ctx.ellipse(
+            250, 435,
+            65 + i * 40,
+            12 + i * 9,
+            0, 0, Math.PI * 2
+        );
+
+        ctx.stroke();
+    }
+
+    for (const x of [120, 375]) {
+
+        ctx.fillStyle = "#397653";
+
+        ctx.beginPath();
+
+        ctx.ellipse(
+            x, 395,
+            83, 32,
+            -0.12, 0, Math.PI * 2
+        );
+
+        ctx.fill();
+    }
+
+    ctx.save();
+    ctx.translate(250, 235);
+
+    for (let i = 0; i < 12; i++) {
+
+        petal(
+            ctx,
+            i * Math.PI / 6,
+            137, 57,
+            ["#fff1dc", "#eeacc8", "#c76695"]
+        );
+    }
+
+    for (let i = 0; i < 9; i++) {
+
+        petal(
+            ctx,
+            i * Math.PI * 2 / 9 + 0.2,
+            92, 39,
+            ["#fff4da", "#f2b8d0", "#e98cae"]
+        );
+    }
+
+    ctx.fillStyle = "#b6b74e";
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 23, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#e7c56b";
+
+    for (let i = 0; i < 15; i++) {
+
+        const angle = i * 2.399963;
+        const radius = 4 + i * 0.9;
+
+        ctx.beginPath();
+
+        ctx.arc(
+            Math.cos(angle) * radius,
+            Math.sin(angle) * radius,
+            2.7, 0, Math.PI * 2
+        );
+
+        ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Crystal butterfly
+
+    ctx.save();
+    ctx.translate(377, 90);
+    ctx.rotate(0.3);
+
+    for (const side of [-1, 1]) {
+
+        ctx.save();
+        ctx.scale(side, 1);
+
+        const wing =
+            ctx.createLinearGradient(
+                0, 30, 65, -50
+            );
+
+        wing.addColorStop(0, "#4585bf");
+        wing.addColorStop(0.5, "#a7e1ff");
+        wing.addColorStop(1, "#effbff");
+
+        ctx.fillStyle = wing;
+        ctx.strokeStyle = "#d9f5ff";
+        ctx.lineWidth = 1.3;
+
+        ctx.beginPath();
+
+        ctx.moveTo(0, 0);
+
+        ctx.bezierCurveTo(
+            10, -60,
+            65, -68,
+            62, -30
+        );
+
+        ctx.bezierCurveTo(
+            57, -5,
+            22, 9,
+            0, 0
+        );
+
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+
+        ctx.moveTo(0, 0);
+
+        ctx.bezierCurveTo(
+            50, 0,
+            65, 48,
+            29, 44
+        );
+
+        ctx.quadraticCurveTo(
+            5, 35, 0, 0
+        );
+
+        ctx.fill();
+        ctx.stroke();
+
+        for (const p of [
+            [48, -45],
+            [55, -25],
+            [31, 35]
+        ]) {
+
+            ctx.beginPath();
+
+            ctx.moveTo(0, 0);
+
+            ctx.quadraticCurveTo(
+                p[0] * 0.3,
+                p[1] * 0.8,
+                p[0],
+                p[1]
+            );
+
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+
+    ctx.fillStyle = "#b9eaff";
+
+    ctx.beginPath();
+
+    ctx.ellipse(
+        0, 6, 4, 23,
+        0, 0, Math.PI * 2
+    );
+
+    ctx.fill();
+
+    ctx.restore();
+}
+
+
+// =====================================
+// CHERRY BLOSSOM
+// =====================================
+
+function drawSakura() {
+
+    const ctx = context("sakuraArt");
+
+    ctx.clearRect(0, 0, 500, 500);
+
+    ctx.strokeStyle = "#9f796e";
+    ctx.lineWidth = 9;
+    ctx.lineCap = "round";
+
+    ctx.beginPath();
+
+    ctx.moveTo(30, 480);
+
+    ctx.bezierCurveTo(
+        150, 320,
+        290, 220,
+        450, 50
+    );
+
+    ctx.stroke();
+
+    for (const p of [
+        [130, 330, 65],
+        [225, 240, 75],
+        [310, 165, 60],
+        [405, 85, 55],
+        [330, 330, 70],
+        [115, 170, 52]
+    ]) {
+
+        ctx.strokeStyle = "#9f796e";
+        ctx.lineWidth = 4;
+
+        ctx.beginPath();
+        ctx.moveTo(235, 260);
+        ctx.lineTo(p[0], p[1]);
+        ctx.stroke();
+
+        ctx.save();
+
+        ctx.translate(p[0], p[1]);
+
+        for (let i = 0; i < 5; i++) {
+
+            petal(
+                ctx,
+                i * Math.PI * 2 / 5,
+                p[2], p[2] * 0.6,
+                ["#d46b90", "#f4b5cf", "#ffe5ec"]
+            );
+        }
+
+        ctx.fillStyle = "#f5d298";
+
+        ctx.beginPath();
+
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+
+        ctx.fill();
+
+        ctx.restore();
+    }
+}
+
+
+// =====================================
+// PASSION FLOWER
+// =====================================
+
+function drawPassion() {
+
+    const ctx = context("passionArt");
+
+    ctx.clearRect(0, 0, 500, 500);
+
+    ctx.save();
+    ctx.translate(250, 250);
+
+    for (let i = 0; i < 10; i++) {
+
+        petal(
+            ctx,
+            i * Math.PI * 2 / 10,
+            181, 48,
+            ["#6652aa", "#b9a3e9", "#f2e7ff"]
+        );
+    }
+
+    for (let i = 0; i < 100; i++) {
+
+        ctx.save();
+
+        ctx.rotate(
+            i * Math.PI * 2 / 100
+        );
+
+        ctx.strokeStyle = i % 2
+            ? "#bfa7ff"
+            : "#6a83ed";
+
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+
+        ctx.moveTo(0, -33);
+
+        ctx.bezierCurveTo(
+            15, -65,
+            -15, -115,
+            0, -142
+        );
+
+        ctx.stroke();
+
+        ctx.restore();
+    }
+
+    ctx.fillStyle = "#514070";
+
+    ctx.beginPath();
+
+    ctx.arc(0, 0, 41, 0, Math.PI * 2);
+
+    ctx.fill();
+
+    for (let i = 0; i < 5; i++) {
+
+        ctx.save();
+
+        ctx.rotate(i * Math.PI * 2 / 5);
+
+        ctx.fillStyle = "#d6d789";
+
+        ctx.beginPath();
+
+        ctx.ellipse(
+            0, -25,
+            9, 20,
+            0, 0, Math.PI * 2
+        );
+
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    ctx.restore();
+}
+
+drawSpider();
+drawLotus();
+
+
+// =====================================
+// GOLDEN ELEGANCE - ANIMATED PREVIEW
+// =====================================
+
+const goldenCanvas =
+    document.getElementById("sunflowerArt");
+
+const goldenCtx =
+    goldenCanvas.getContext("2d");
+
+const reducedMotion =
+    window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+
+function drawGoldenPetal(length, width) {
+
+    const ctx = goldenCtx;
+
+    const gradient =
+        ctx.createLinearGradient(
+            0, -45, 0, -length
+        );
+
+    gradient.addColorStop(
+        0, "#a96508"
+    );
+
+    gradient.addColorStop(
+        0.45, "#f5b91c"
+    );
+
+    gradient.addColorStop(
+        1, "#ffe47b"
+    );
+
+    ctx.fillStyle = gradient;
+
+    ctx.beginPath();
+
+    ctx.moveTo(0, -45);
+
+    ctx.bezierCurveTo(
+        -width, -90,
+        -width, -length + 30,
+        0, -length
+    );
+
+    ctx.bezierCurveTo(
+        width, -length + 30,
+        width, -90,
+        0, -45
+    );
+
+    ctx.fill();
+
+    ctx.strokeStyle = "#d49a24";
+    ctx.lineWidth = 0.65;
+
+    ctx.stroke();
+
+    // Delicate central petal vein
+
+    ctx.beginPath();
+
+    ctx.moveTo(0, -65);
+
+    ctx.quadraticCurveTo(
+        4, -length * 0.7,
+        0, -length + 8
+    );
+
+    ctx.strokeStyle =
+        "rgba(255,235,150,0.45)";
+
+    ctx.stroke();
+}
+
+
+function drawGoldenLeaf(x, y, angle, size) {
+
+    const ctx = goldenCtx;
+
+    ctx.save();
+
+    ctx.translate(x, y);
+
+    ctx.rotate(angle);
+
+    ctx.scale(size, size);
+
+    const leafColor =
+        ctx.createLinearGradient(
+            -40, 0, 40, -80
+        );
+
+    leafColor.addColorStop(
+        0, "#264b29"
+    );
+
+    leafColor.addColorStop(
+        0.5, "#618b43"
+    );
+
+    leafColor.addColorStop(
+        1, "#8ba65a"
+    );
+
+    ctx.fillStyle = leafColor;
+
+    ctx.beginPath();
+
+    ctx.moveTo(0, 0);
+
+    ctx.bezierCurveTo(
+        -65, -25,
+        -50, -65,
+        0, -95
+    );
+
+    ctx.bezierCurveTo(
+        50, -65,
+        65, -25,
+        0, 0
+    );
+
+    ctx.fill();
+
+    ctx.strokeStyle =
+        "rgba(195,218,135,0.7)";
+
+    ctx.lineWidth = 1.5;
+
+    ctx.beginPath();
+
+    ctx.moveTo(0, 0);
+
+    ctx.lineTo(0, -90);
+
+    ctx.stroke();
+
+    for (let i = 1; i <= 5; i++) {
+
+        const y = -i * 13;
+
+        for (const side of [-1, 1]) {
+
+            ctx.beginPath();
+
+            ctx.moveTo(0, y);
+
+            ctx.lineTo(
+                side * 30 *
+                Math.sin(i * Math.PI / 6),
+
+                y - 19
+            );
+
+            ctx.stroke();
+        }
+    }
+
+    ctx.restore();
+}
+
+
+function drawSunflowerPreview(now) {
+
+    const ctx = goldenCtx;
+
+    const time = reducedMotion
+        ? 0
+        : now / 1000;
+
+    ctx.clearRect(
+        0, 0, 500, 500
+    );
+
+
+    // Slender curved stem
+
+    ctx.strokeStyle = "#638c43";
+
+    ctx.lineWidth = 5;
+
+    ctx.lineCap = "round";
+
+    ctx.beginPath();
+
+    ctx.moveTo(250, 500);
+
+    ctx.bezierCurveTo(
+        225, 420,
+        275, 330,
+        250, 220
+    );
+
+    ctx.stroke();
+
+
+    // Elegant leaves
+
+    drawGoldenLeaf(
+        245, 420, 1.0, 0.82
+    );
+
+    drawGoldenLeaf(
+        250, 465, -1.0, 0.90
+    );
+
+
+    // Outer petals rotate left
+
+    ctx.save();
+
+    ctx.translate(250, 220);
+
+    ctx.rotate(-time * 0.25);
+
+    for (let i = 0; i < 22; i++) {
+
+        ctx.save();
+
+        ctx.rotate(
+            i * Math.PI * 2 / 22
+        );
+
+        drawGoldenPetal(
+            165, 23
+        );
+
+        ctx.restore();
+    }
+
+    for (let i = 0; i < 18; i++) {
+
+        ctx.save();
+
+        ctx.rotate(
+            i * Math.PI * 2 / 18
+            + 0.15
+        );
+
+        drawGoldenPetal(
+            140, 19
+        );
+
+        ctx.restore();
+    }
+
+    ctx.restore();
+
+
+    // Inner seed disk rotates right
+
+    ctx.save();
+
+    ctx.translate(250, 220);
+
+    ctx.rotate(time * 0.65);
+
+    const disk =
+        ctx.createRadialGradient(
+            0, 0, 4,
+            0, 0, 65
+        );
+
+    disk.addColorStop(
+        0, "#392015"
+    );
+
+    disk.addColorStop(
+        0.7, "#77451c"
+    );
+
+    disk.addColorStop(
+        1, "#b68130"
+    );
+
+    ctx.fillStyle = disk;
+
+    ctx.beginPath();
+
+    ctx.arc(
+        0, 0, 65,
+        0, Math.PI * 2
+    );
+
+    ctx.fill();
+
+
+    // Fibonacci spiral seed pattern
+
+    const goldenAngle =
+        Math.PI * (3 - Math.sqrt(5));
+
+    for (let i = 0; i < 480; i++) {
+
+        const ratio = i / 480;
+
+        const radius =
+            61 * Math.sqrt(ratio);
+
+        const angle =
+            i * goldenAngle;
+
+        ctx.save();
+
+        ctx.translate(
+
+            Math.cos(angle) * radius,
+
+            Math.sin(angle) * radius
+        );
+
+        ctx.rotate(
+            angle + Math.PI / 2
+        );
+
+        if (ratio > 0.80) {
+
+            ctx.fillStyle =
+                ["#d9a74a",
+                 "#e9bc61",
+                 "#b57c30"][i % 3];
+
+        } else {
+
+            ctx.fillStyle =
+                ["#4b2a17",
+                 "#795025",
+                 "#98632e"][i % 3];
+        }
+
+        ctx.beginPath();
+
+        ctx.ellipse(
+
+            0, 0,
+
+            1.6, 2.8,
+
+            0, 0,
+
+            Math.PI * 2
+        );
+
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    ctx.restore();
+
+
+    // Soft golden pollen
+
+    for (let i = 0; i < 18; i++) {
+
+        const a =
+            i * goldenAngle
+            + time * 0.14;
+
+        const r =
+            175 + (i % 4) * 10;
+
+        const x =
+            250 + Math.cos(a) * r;
+
+        const y =
+            220 + Math.sin(a) * r;
+
+        ctx.fillStyle =
+            "rgba(255,220,120,0.55)";
+
+        ctx.beginPath();
+
+        ctx.arc(
+            x, y,
+            i % 3 === 0 ? 2 : 1,
+            0, Math.PI * 2
+        );
+
+        ctx.fill();
+    }
+
+    if (!reducedMotion) {
+
+        requestAnimationFrame(
+            drawSunflowerPreview
+        );
+    }
+}
+
+requestAnimationFrame(
+    drawSunflowerPreview
+);
+
+
+drawPassion();
+
+</script>
+
+</body>
+</html>

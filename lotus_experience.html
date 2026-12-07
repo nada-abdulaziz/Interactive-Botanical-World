@@ -1,0 +1,3904 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crystal Awakening - Diamond Edition</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #000;
+    overflow: hidden;
+    height: 100%;
+  }
+  /* The webcam sits as a small window in the bottom corner; flowers render
+     over the whole screen */
+  /* camera sits as a window in the bottom-right corner; flowers get the
+     full screen */
+  
+#webcamVideo {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    object-fit: cover;
+    transform: scaleX(-1);
+    border-radius: 0;
+    z-index: 0;
+}
+
+ 
+#flowerCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    cursor: grab;
+    mix-blend-mode: normal;
+}
+
+  /* hand-tracking overlay drawn on top of the camera window */
+  
+#handOverlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 3;
+    pointer-events: none;
+}
+
+  #hud {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    z-index: 2;
+    color: #e08;
+    font: 12px/1.6 monospace;
+    background: rgba(0,0,0,.55);
+    padding: 8px 12px;
+    border-radius: 6px;
+    white-space: pre;
+    user-select: none;
+  }
+</style>
+
+<!-- Three.js from CDN -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.166.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.166.0/examples/jsm/",
+    "animejs": "https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.es.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<video id="webcamVideo" autoplay muted playsinline></video>
+<canvas id="handOverlay"></canvas>
+<canvas id="flowerCanvas"></canvas>
+<div id="hud"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import anime from 'animejs';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass }     from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { HandLandmarker, FilesetResolver } from
+  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+
+/* =========================================================================
+   TWEAKABLE PARAMETERS — everything you'd want to touch lives here.
+   ========================================================================= */
+const PARAMS = {
+
+  plant: {
+    seed: 7,                  // change for a different plant shape
+    generations: 4,           // how many branch levels the plant has
+    trunkLength: 1.9,         // world units
+    lengthDecay: 0.72,        // each child branch is this fraction of its parent
+    childrenMin: 2,           // branches per split
+    childrenMax: 2,
+    spreadDeg: 46,            // how far child branches fan out from parent dir
+    curveJitter: 0.2,         // organic wobble along each branch
+    segmentsPerBranch: 10,    // line smoothness
+    stemColor: 0x2f9153,      // stalk green
+    stemRadius: 0.022,        // trunk thickness (children taper down)
+    stemTaperPerGen: 0.8,     // each generation's stems are this much thinner
+  },
+
+  flowers: {
+    scale: 1.55,              // overall flower-head size multiplier
+    maxFlowers: 3,            // total flowers on the plant, spread apart
+    floretsPerHead: 1,        // 3 florets per group, pointing away from each
+                              // other (120° apart) when bloomed
+    floretPedicel: 0.2,       // pedicel: pushes each floret's BASE away from
+                              // the head center so the flowers are separated
+    floretSpreadDeg: 0,      // pedicels stay fanned at this angle ALWAYS —
+                              // the flowers open/close on top of them
+    pedicelRadius: 0.0073,    // pedicel thickness — matches the final stalk
+                              // width (stemRadius × taper³ ÷ flowers.scale)
+    pedicelColor: 0x2c8f4e,   // pedicel green
+    stemAlignUpBias: 5.0,     // head axis = stalk direction blended toward
+                              // vertical (0 = exactly along the stalk)
+    faceJitterDeg: 8,         // small branch-tip jitter
+    // 0 = all flowers bloom together (synchronous, tracks your hand 1:1);
+    // raise toward 1 for a one-at-a-time cascade
+    bloomStagger: 0.12,
+  },
+
+  petals: {
+    count: 10,                 // per floret — Lycoris has 6 tepals
+    length: 0.76,             // long full ribbons
+    maxWidth: 0.42,
+    baseOffset: 0.008,        // petals meet at the flower's throat (no gap)
+    curlExponent: 1.5,        // curl concentrated toward the TIP: straight base, C-curled end
+    lengthSegments: 40,
+    widthSegments: 24,
+    edgeRippleAmp: 0.001,     // wavy Lycoris petal edges
+    edgeRippleFreq: 4.0,
+    color: 0xffffff,          // crimson
+    emissive: 0x120509,
+  },
+
+  stamens: {
+    // the crown: one dome of filaments per flower head, radiating in ALL
+    // directions around the petal pom (sideways filaments go sideways, top
+    // ones up) — each drifts gently outward then hooks UP at the tip
+    count: 30,                // filaments per flower head (6 per floret)
+    lengthRatio: 0.22,         // filament length — just beyond the petal tips
+    rootSink: 0.03,           // how deep the filament base sinks into the corolla
+    polarMinDeg: 18,          // tightest cone angle off the floret's axis
+    polarMaxDeg: 35,          // widest fan angle off the floret's axis
+    outwardDeg: 75,           // declinate sag: bow wide/down through the middle
+    hookDeg: 115,             // then the outer half sweeps back UP past the tip
+    hookSharpness: 3.4,       // lower = upsweep spans the outer half, not just the tip
+    lengthVariation: 0.15,    // subtle per-stamen length differences
+    radius: 0.004,            // filament thickness
+    color: 0xe9ac32,
+    antherColor: 0xffdb65,    // golden anthers (elongated, tangent-aligned)
+    antherSize: 0.006,
+  },
+
+  /* ---- THE BLOOM CHOREOGRAPHY ----------------------------------------
+     Key poses for the staged animation, matching the 18-frame reference.
+     The anime.js timeline below scrubs through these as bloom goes 0 -> 1.
+     Angles in degrees. floretTilt = whole floret away from vertical,
+     petalTilt = petal away from the floret axis, recurve = backward curl
+     of the petal spine (negative = curled inward, bud-like).           */
+  /* The pedicels stay spread (flowers.floretSpreadDeg) — only the FLOWER
+     opens and closes at the end of each pedicel.
+     petalSpin = the corolla ROTATES as it opens.                          */
+  bloomPoses: {
+    bud: {
+      petalTilt: 7,
+      recurve: -40,
+      petalSpin: 0,
+      stamen: 0
+    },
+    lift: {
+      petalTilt: 22,
+      recurve: -32,
+      petalSpin: 1,
+      stamen: 0
+    },
+    arch: {
+      petalTilt: 52,
+      recurve: -20,
+      petalSpin: 2,
+      stamen: 0.2
+    },
+    full: {
+      petalTilt: 87,
+      recurve: -15,
+      petalSpin: 4,
+      stamen: 1
+    },
+    settle: {
+      petalTilt: 82,
+      recurve: -18,
+      petalSpin: 3,
+      stamen: 1
+    },
+  },
+
+  interaction: {
+    // the pinch is measured RELATIVE TO YOUR HAND SIZE (thumb-index gap
+    // divided by wrist-to-knuckle length), so it responds smoothly no
+    // matter how close you are to the camera
+    pinchRatioMin: 0.35,      // fingers touching
+    pinchRatioMax: 1.5,       // fingers fully spread
+    growFullAt: 0.75,         // grow reaches MAX at this pinch value (0..1)
+    // near-direct 1:1 tracking — the plant follows your fingers linearly;
+    // just enough smoothing to absorb hand-tracking jitter
+    smoothingSeconds: 0.09,
+    // LEFT hand pinching out = grow, RIGHT hand pinching out = bloom.
+    // If your camera setup reports hands backwards, flip this:
+    swapHands: false,
+  },
+
+  debug: {
+    enabled: false,            // start in debug mode (press D to toggle live hands)
+    growValue: 1.0,           // held fully grown
+    bloomCycleSeconds: 9,     // bud -> bloom -> bud
+  },
+
+  glow: {                     // UnrealBloom
+    strength: 1.1,
+    radius: 0.55,
+    threshold: 0.12,
+  },
+
+  camera: {
+    fov: 45,
+    position: [0, 1.35, 9.3],
+    lookAt: [0, 1.45, 0],
+  },
+};
+
+/* =========================================================================
+   BLOOM TIMELINE (anime.js) — the heart of the choreography.
+   bloomState holds the live pose; the timeline keyframes it through the
+   reference's 18 frames over a virtual 1800ms. Hand input (or the debug
+   cycle) SCRUBS this timeline via .seek(), so the stages always play in
+   order, forward or backward, at whatever speed you move.
+   ========================================================================= */
+const BLOOM_TIMELINE_MS = 1800;             // 100 "ms" per reference frame
+const poses = PARAMS.bloomPoses;
+const bloomState = { ...poses.bud };
+
+const bloomTimeline = anime.timeline({ autoplay: false, easing: 'easeInOutQuad' });
+bloomTimeline
+  // frames 02-04: the petals begin to separate atop their pedicels
+  .add({ targets: bloomState,
+         petalTilt: poses.lift.petalTilt, recurve: poses.lift.recurve,
+         petalSpin: poses.lift.petalSpin,
+         duration: 350, easing: 'easeInOutCubic' }, 150)
+  // frames 05-06: the corolla ROTATES open while petals arch and curl back
+  .add({ targets: bloomState,
+         petalTilt: poses.arch.petalTilt, recurve: poses.arch.recurve,
+         petalSpin: poses.arch.petalSpin,
+         duration: 300, easing: 'easeInOutQuad' }, 500)
+  // frames 07-11: petals reach full recurve...
+  .add({ targets: bloomState,
+         petalTilt: poses.full.petalTilt, recurve: poses.full.recurve,
+         petalSpin: poses.full.petalSpin,
+         duration: 400, easing: 'easeOutCubic' }, 800)
+  // ...the stamens grow WITH the bloom: emerging from bloom ≈ 0.24 and
+  // already substantial by ≈ 0.38, lengthening all the way to the settle.
+  // bloomState.stamen is the MASTER progress; each stamen also has its
+  // own growDelay, so they lengthen individually
+  .add({ targets: bloomState, stamen: poses.full.stamen,
+         duration: 920, easing: 'easeOutCubic' }, 430)
+  // frames 12-16: everything settles / relaxes slightly
+  .add({ targets: bloomState,
+         petalTilt: poses.settle.petalTilt, recurve: poses.settle.recurve,
+         petalSpin: poses.settle.petalSpin, stamen: poses.settle.stamen,
+         duration: 350, easing: 'easeInOutSine' }, 1350)
+  // frames 17-18: hold (dead time to the end of the timeline)
+  .add({ targets: bloomState, stamen: poses.settle.stamen, duration: 100 }, 1700);
+
+function bloomStageName(bloomAmount) {
+  const virtualTime = bloomAmount * BLOOM_TIMELINE_MS;
+  if (virtualTime < 150)  return 'tight bud';
+  if (virtualTime < 500)  return 'petals lift & separate';
+  if (virtualTime < 800)  return 'petals arch & curl';
+  if (virtualTime < 1350) return 'stamens extend';
+  if (virtualTime < 1700) return 'bloom settles';
+  return 'full bloom hold';
+}
+
+/* =========================================================================
+   SEEDED RANDOM — deterministic plant shape (same every reload)
+   ========================================================================= */
+function makeSeededRandom(seed) {
+  let state = seed >>> 0;
+  return function seededRandom() {
+    state |= 0; state = state + 0x6D2B79F5 | 0;
+    let temp = Math.imul(state ^ state >>> 15, 1 | state);
+    temp = temp + Math.imul(temp ^ temp >>> 7, 61 | temp) ^ temp;
+    return ((temp ^ temp >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* =========================================================================
+   RENDERER / SCENE
+   ========================================================================= */
+// corner layout: flowers use the full window (set a fraction here + CSS
+// heights to carve out a bottom camera band instead)
+const CAMERA_BAND_FRACTION = 0;
+const flowerViewHeight = () =>
+  Math.round(window.innerHeight * (1 - CAMERA_BAND_FRACTION));
+
+const flowerCanvas = document.getElementById('flowerCanvas');
+const renderer = new THREE.WebGLRenderer({
+    canvas: flowerCanvas,
+    antialias: true,
+    alpha: true
+});
+
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, flowerViewHeight());
+
+const scene = new THREE.Scene();
+scene.background = null;
+
+const camera = new THREE.PerspectiveCamera(
+  PARAMS.camera.fov, window.innerWidth / flowerViewHeight(), 0.1, 100);
+camera.position.set(...PARAMS.camera.position);
+camera.lookAt(new THREE.Vector3(...PARAMS.camera.lookAt));
+
+// drag to orbit, scroll to zoom, right-drag to pan
+const orbitControls = new OrbitControls(camera, flowerCanvas);
+orbitControls.target.set(...PARAMS.camera.lookAt);
+orbitControls.enableDamping = true;
+orbitControls.dampingFactor = 0.08;
+// slow turntable — pauses while you drag, resumes after
+orbitControls.autoRotate = true;
+orbitControls.autoRotateSpeed = 0.5;   // 2.0 = one full turn per 30s
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, flowerViewHeight()),
+  PARAMS.glow.strength, PARAMS.glow.radius, PARAMS.glow.threshold);
+composer.addPass(bloomPass);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / flowerViewHeight();
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, flowerViewHeight());
+  composer.setSize(window.innerWidth, flowerViewHeight());
+});
+
+/* =========================================================================
+   PLANT — recursive branching skeleton. Dashed green lines; umbel flower
+   heads sit on the final tips.
+   ========================================================================= */
+const plantGroup = new THREE.Group();
+scene.add(plantGroup);
+
+const stemMaterial = new THREE.MeshStandardMaterial({
+  color: PARAMS.plant.stemColor,
+  roughness: 0.75,
+  metalness: 0,
+});
+
+const branches = [];      // { line, generation, pointCount }
+const flowerAnchors = []; // { position, quaternion, generation }
+
+(function buildPlant() {
+  const randomFn = makeSeededRandom(PARAMS.plant.seed);
+  const conf = PARAMS.plant;
+
+  function growBranch(startPoint, direction, length, generation, parentIndex,
+                      subtreeIndex) {
+    const points = [];
+    const currentPoint = startPoint.clone();
+    const currentDir = direction.clone().normalize();
+    const stepLength = length / conf.segmentsPerBranch;
+    points.push(currentPoint.clone());
+    for (let stepIndex = 0; stepIndex < conf.segmentsPerBranch; stepIndex++) {
+      const jitter = new THREE.Vector3(
+        (randomFn() - 0.5), (randomFn() - 0.5) * 0.4, (randomFn() - 0.5))
+        .multiplyScalar(conf.curveJitter * stepLength);
+      currentDir.add(jitter.multiplyScalar(0.6)).normalize();
+      currentDir.y += 0.06 * (1 - generation / conf.generations);
+      currentDir.normalize();
+      currentPoint.addScaledVector(currentDir, stepLength);
+      points.push(currentPoint.clone());
+    }
+
+    // solid green stalk: a tapered tube along the branch curve
+    const branchCurve = new THREE.CatmullRomCurve3(points);
+    const branchRadius = PARAMS.plant.stemRadius *
+      Math.pow(PARAMS.plant.stemTaperPerGen, generation);
+    const geometry = new THREE.TubeGeometry(
+      branchCurve, conf.segmentsPerBranch * 4, branchRadius, 10, false);
+    const stemMesh = new THREE.Mesh(geometry, stemMaterial);
+    plantGroup.add(stemMesh);
+    const branchIndex = branches.length;
+    branches.push({ stemMesh, generation, indexCount: geometry.index.count,
+                    parentIndex });
+
+    const endPoint = points[points.length - 1];
+    const endDir = currentDir.clone();
+
+    if (generation < conf.generations - 1) {
+      // the TRUNK splits into one subtree per flower, spread EVENLY around
+      // the circle (120° apart for 3) — so the flower groups form a
+      // TRIANGLE in plan view instead of lining up in a plane
+      const childCount = generation === 0 ? PARAMS.flowers.maxFlowers :
+        conf.childrenMin +
+        Math.floor(randomFn() * (conf.childrenMax - conf.childrenMin + 1));
+      const ringPhase = randomFn() * Math.PI * 2;
+      for (let childIndex = 0; childIndex < childCount; childIndex++) {
+        const azimuth = ringPhase +
+          (childIndex / childCount) * Math.PI * 2 + (randomFn() - 0.5) * 0.3;
+        const spread = THREE.MathUtils.degToRad(conf.spreadDeg * (0.6 + randomFn() * 0.8));
+        const perpAxis = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth))
+          .cross(endDir).normalize();
+        const childDir = endDir.clone().applyAxisAngle(perpAxis, spread);
+        growBranch(endPoint, childDir, length * conf.lengthDecay, generation + 1,
+                   branchIndex,
+                   generation === 0 ? childIndex : subtreeIndex);
+      }
+    } else {
+      const faceQuat = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), endDir);
+      const jitterQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+        THREE.MathUtils.degToRad((randomFn() - 0.5) * 2 * PARAMS.flowers.faceJitterDeg),
+        randomFn() * Math.PI * 2,
+        THREE.MathUtils.degToRad((randomFn() - 0.5) * 2 * PARAMS.flowers.faceJitterDeg)));
+      faceQuat.multiply(jitterQuat);
+      flowerAnchors.push({ position: endPoint.clone(), quaternion: faceQuat,
+                           generation, tipBranchIndex: branchIndex,
+                           subtreeIndex });
+    }
+  }
+
+  growBranch(new THREE.Vector3(0, -1.6, 0), new THREE.Vector3(0, 1, 0),
+             conf.trunkLength, 0, -1, -1);
+})();
+
+/* =========================================================================
+   PETAL GEOMETRY — one geometry PER FLOWER HEAD (heads bloom individually),
+   rebuilt each frame from that head's recurve value. Narrow blade whose
+   spine progressively curls; negative recurve curls INWARD (the tight bud),
+   positive curls BACK.
+   ========================================================================= */
+function createPetalGeometry() {
+  const conf = PARAMS.petals;
+  const geometry = new THREE.BufferGeometry();
+  const vertexCount = (conf.lengthSegments + 1) * (conf.widthSegments + 1);
+  geometry.setAttribute('position',
+    new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
+  // vertex colors multiply the material's base red. Layers: pale pink
+  // throat at the base, soft midrib highlight, deeper crimson toward
+  // edges/tip, faint lengthwise veins, and a touch of mottle.
+  const shadeColors = new Float32Array(vertexCount * 3);
+  let colorIndex = 0;
+  for (let row = 0; row <= conf.lengthSegments; row++) {
+    const lengthT = row / conf.lengthSegments;
+    for (let col = 0; col <= conf.widthSegments; col++) {
+      const widthT = col / conf.widthSegments - 0.5;
+      const edgeness = Math.abs(widthT) * 2;
+      const tipShade = 1 - 0.55 * Math.pow(lengthT, 2.2);
+      const throat = Math.pow(Math.max(0, 1 - lengthT / 0.22), 1.6);
+      const rib = Math.exp(-Math.pow(widthT / 0.13, 2));
+      const veins = 1 + 0.10 * Math.sin(widthT * Math.PI * 6)
+        * Math.sin(Math.min(1, lengthT * 1.2) * Math.PI);
+      const mottle = 1 + (((Math.sin(lengthT * 91.7 + widthT * 47.3)
+        * 43758.5453) % 1 + 1) % 1 - 0.5) * 0.12;
+
+
+
+      const baseColor = new THREE.Color(0xfff0e8);
+      const middleColor = new THREE.Color(0xf4b4ce);
+      const tipColor = new THREE.Color(0xd95885);
+
+      const petalColor = baseColor.clone();
+
+      petalColor.lerp(
+          middleColor,
+          Math.min(1, lengthT * 1.7)
+      );
+
+      petalColor.lerp(
+          tipColor,
+          Math.pow(lengthT, 3.2)
+      );
+
+      const fineVeins =
+          1 + 0.045 *
+          Math.cos(widthT * 70) *
+          Math.sin(lengthT * Math.PI);
+
+      const edgeTint =
+          1 - 0.07 * Math.pow(edgeness, 4);
+
+      shadeColors[colorIndex++] =
+          petalColor.r * fineVeins * edgeTint;
+
+      shadeColors[colorIndex++] =
+          petalColor.g * fineVeins * edgeTint;
+
+      shadeColors[colorIndex++] =
+          petalColor.b * fineVeins * edgeTint;
+
+    }
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(shadeColors, 3));
+  const indices = [];
+  for (let row = 0; row < conf.lengthSegments; row++) {
+    for (let col = 0; col < conf.widthSegments; col++) {
+      const cornerA =  row      * (conf.widthSegments + 1) + col;
+      const cornerB = (row + 1) * (conf.widthSegments + 1) + col;
+      indices.push(cornerA, cornerB, cornerA + 1, cornerB, cornerB + 1, cornerA + 1);
+    }
+  }
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+
+function updatePetalGeometry(
+    petalGeometry,
+    recurveDeg
+) {
+    const conf = PARAMS.petals;
+
+    const positions =
+        petalGeometry.attributes.position.array;
+
+    const curl =
+        THREE.MathUtils.degToRad(recurveDeg);
+
+    let index = 0;
+
+    for (
+        let row = 0;
+        row <= conf.lengthSegments;
+        row++
+    ) {
+        const t = row / conf.lengthSegments;
+
+        // Rounded lotus petal silhouette
+        const profile = Math.pow(
+            Math.max(0, Math.sin(Math.PI * t)),
+            0.62
+        );
+
+        const width = conf.maxWidth *
+            profile *
+            (0.80 + 0.20 * t);
+
+        const spineY = conf.length * t;
+
+        const spineZ =
+            conf.length *
+            curl *
+            Math.pow(t, 2.2) * 0.65;
+
+        for (
+            let col = 0;
+            col <= conf.widthSegments;
+            col++
+        ) {
+            const u =
+                (col / conf.widthSegments) * 2 - 1;
+
+            const x = u * width * 0.5;
+
+            // Soft concave, spoon-like surface
+            const cup =
+                -0.085 *
+                u * u *
+                Math.pow(profile, 1.15);
+
+            // Rounded longitudinal shape
+            const curve =
+                0.035 *
+                Math.sin(Math.PI * t);
+
+            // Fine organic surface detail
+            const detail =
+                0.0015 *
+                Math.cos(u * Math.PI * 5) *
+                Math.sin(Math.PI * t);
+
+            positions[index++] = x;
+
+            positions[index++] =
+                spineY -
+                Math.abs(u) *
+                0.018 *
+                profile;
+
+            positions[index++] =
+                spineZ +
+                cup +
+                curve +
+                detail;
+        }
+    }
+
+    petalGeometry.attributes.position.needsUpdate =
+        true;
+
+    petalGeometry.computeVertexNormals();
+
+    petalGeometry.computeBoundingSphere();
+}
+
+const petalMaterial = new THREE.MeshStandardMaterial({
+  color: PARAMS.petals.color,
+  emissive: PARAMS.petals.emissive,
+  emissiveIntensity: 0.65,
+  side: THREE.DoubleSide,
+  roughness: 0.82,
+  metalness: 0.0,
+  vertexColors: true,   // tip-darkening gradient baked into the blade
+});
+
+/* =========================================================================
+   STAMEN GEOMETRY — built per STAMEN each frame (each filament has its own
+   length/curvature so the fan looks organic). The filament dips slightly,
+   then arcs progressively upward; the anther aligns with the tip tangent.
+   ========================================================================= */
+const stamenMaterial = new THREE.MeshBasicMaterial({ color: PARAMS.stamens.color });
+const antherMaterial = new THREE.MeshBasicMaterial({ color: PARAMS.stamens.antherColor });
+
+function buildStamenGeometry(extendT) {
+  const conf = PARAMS.stamens;
+  const filamentLength = PARAMS.petals.length * conf.lengthRatio * extendT;
+
+  if (filamentLength < 0.01) {
+    return { geometry: new THREE.BufferGeometry(),
+             tipPosition: new THREE.Vector3(), tipAngle: 0 };
+  }
+
+  // integrate the filament path: it runs along the pivot's +Y (its dome
+  // direction), drifts gently outward (+Z = away from the head's axis),
+  // then HOOKS back up (-Z side) right at the tip
+  const stepCount = 16;
+  const stepLength = filamentLength / stepCount;
+  const outwardRad = THREE.MathUtils.degToRad(conf.outwardDeg);
+  const hookRad = THREE.MathUtils.degToRad(conf.hookDeg);
+  const pathPoints = [new THREE.Vector3(0, 0, 0)];
+  const walker = new THREE.Vector3(0, 0, 0);
+  let pathAngle = 0;
+  for (let stepIndex = 1; stepIndex <= stepCount; stepIndex++) {
+    const pathT = stepIndex / stepCount;
+    pathAngle = outwardRad * pathT -
+      hookRad * Math.pow(pathT, conf.hookSharpness);
+    walker.y += Math.cos(pathAngle) * stepLength;
+    walker.z += Math.sin(pathAngle) * stepLength;
+    pathPoints.push(walker.clone());
+  }
+  const curve = new THREE.CatmullRomCurve3(pathPoints);
+  const tipPosition = pathPoints[pathPoints.length - 1];
+  const beforeTip = pathPoints[pathPoints.length - 2];
+  const tipTangent = tipPosition.clone().sub(beforeTip);
+  return {
+    geometry: new THREE.TubeGeometry(curve, 24, conf.radius, 5, false),
+    tipPosition: tipPosition.clone(),
+    tipAngle: Math.atan2(tipTangent.z, tipTangent.y),   // aligns the anther
+  };
+}
+
+// the filament shape is fixed — growth is animated per stamen via mesh
+// scale, so ONE geometry serves every stamen on every flower (fast)
+const stamenFullBuild = buildStamenGeometry(1);
+
+/* =========================================================================
+   FLOWER HEADS — each head is an UMBEL: several florets radiating from the
+   head center (like the reference). Each floret carries petals + stamens.
+   In the bud pose all florets stand together vertically; the timeline's
+   floretTilt fans them out into the umbrella shape.
+   ========================================================================= */
+const flowerHeads = []; // one entry per head; each head blooms individually
+const headRandom = makeSeededRandom(PARAMS.plant.seed + 99);
+
+// little green stalk connecting each floret to the head center (shared)
+const pedicelMaterial = new THREE.MeshBasicMaterial({
+  color: PARAMS.flowers.pedicelColor });
+const pedicelGeometry = new THREE.CylinderGeometry(
+  PARAMS.flowers.pedicelRadius, PARAMS.flowers.pedicelRadius * 1.5,
+  PARAMS.flowers.floretPedicel, 5);
+
+// pick the flowers by MAXIMIZING their true 3D separation (direction AND
+// height count) — a triangle in plan view with one flower sitting lower,
+// never a line and never two clumped together
+const selectedAnchors = [];
+{
+  const flowerTotal = Math.min(PARAMS.flowers.maxFlowers, flowerAnchors.length);
+  // height differences matter extra so the groups stagger vertically
+  const heightWeight = 2.0;
+  const anchorSeparation = (anchorA, anchorB) => {
+    const dx = anchorA.position.x - anchorB.position.x;
+    const dz = anchorA.position.z - anchorB.position.z;
+    const dy = (anchorA.position.y - anchorB.position.y) * heightWeight;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  };
+  // start with the tip farthest out from the trunk axis
+  let firstAnchor = flowerAnchors[0];
+  let bestRadius = -1;
+  for (const anchor of flowerAnchors) {
+    const radius = Math.hypot(anchor.position.x, anchor.position.z);
+    if (radius > bestRadius) { bestRadius = radius; firstAnchor = anchor; }
+  }
+  selectedAnchors.push(firstAnchor);
+  // greedily add the anchor farthest (3D) from all chosen ones
+  while (selectedAnchors.length < flowerTotal) {
+    let bestAnchor = null;
+    let bestSeparation = -1;
+    for (const anchor of flowerAnchors) {
+      if (selectedAnchors.includes(anchor)) continue;
+      let minSeparation = Infinity;
+      for (const chosenAnchor of selectedAnchors) {
+        minSeparation = Math.min(minSeparation,
+          anchorSeparation(anchor, chosenAnchor));
+      }
+      if (minSeparation > bestSeparation) {
+        bestSeparation = minSeparation;
+        bestAnchor = anchor;
+      }
+    }
+    selectedAnchors.push(bestAnchor);
+  }
+}
+
+// prune every stalk that doesn't lead to a flower: keep only the branches
+// on the path from the trunk to each chosen flower's tip
+{
+  const keptBranchIndices = new Set();
+  for (const anchor of selectedAnchors) {
+    let walkIndex = anchor.tipBranchIndex;
+    while (walkIndex >= 0) {
+      keptBranchIndices.add(walkIndex);
+      walkIndex = branches[walkIndex].parentIndex;
+    }
+  }
+  for (let branchIndex = branches.length - 1; branchIndex >= 0; branchIndex--) {
+    if (!keptBranchIndices.has(branchIndex)) {
+      plantGroup.remove(branches[branchIndex].stemMesh);
+      branches[branchIndex].stemMesh.geometry.dispose();
+      branches.splice(branchIndex, 1);
+    }
+  }
+}
+
+for (const anchor of selectedAnchors) {
+  const headGroup = new THREE.Group();
+  headGroup.position.copy(anchor.position);
+  // align the head with its STALK's arriving direction (blended toward
+  // vertical) so the pedicel triangle fans symmetrically around the stem
+  // tip — the stalk visually continues into the center of the triangle
+  const branchDir = new THREE.Vector3(0, 1, 0).applyQuaternion(anchor.quaternion);
+  const faceDir = branchDir
+    .add(new THREE.Vector3(0, PARAMS.flowers.stemAlignUpBias, 0))
+    .normalize();
+  headGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), faceDir);
+  headGroup.scale.setScalar(0.0001);
+  plantGroup.add(headGroup);
+
+  // this head's own petal geometry so it can bloom on its own schedule
+  const petalGeometry = createPetalGeometry();
+
+  const floretPivots = [];   // permanently fanned pedicel pivots
+  const petalPivots = [];    // rotation.x is animated = petalTilt
+  const stamenEntries = [];  // { filamentMesh, antherMesh }
+  const floretGroups = [];   // groups sitting AT each throat (stamen parents)
+
+  const floretCount = PARAMS.flowers.floretsPerHead;
+  // orient each head's circle of pedicels as a clean TRIANGLE from the
+  // camera: one pedicel toward the viewer, two flanking behind — the three
+  // flowers project as ▲ instead of a line
+  const localCameraDir = new THREE.Vector3(0, 0, 1)
+    .applyQuaternion(headGroup.quaternion.clone().invert());
+  const floretPhase = Math.atan2(localCameraDir.x, localCameraDir.z);
+  for (let floretIndex = 0; floretIndex < floretCount; floretIndex++) {
+    const floretPivot = new THREE.Group();
+    floretPivot.rotation.order = 'YXZ';
+    // exact 120° symmetry (near-zero jitter) so the triangle stays crisp
+    floretPivot.rotation.y = floretCount === 1 ? 0 : floretPhase +
+      (floretIndex / floretCount) * Math.PI * 2 + (headRandom() - 0.5) * 0.06;
+    // per-floret jitter so the umbel isn't perfectly regular
+    const tiltJitter = 0.92 + headRandom() * 0.16;
+    floretPivot.userData.tiltScale = tiltJitter;
+    // pedicels are PERMANENTLY fanned out; the flower blooms on top
+    floretPivot.rotation.x =
+      THREE.MathUtils.degToRad(PARAMS.flowers.floretSpreadDeg) * tiltJitter;
+    headGroup.add(floretPivot);
+    floretPivots.push(floretPivot);
+
+    const floretGroup = new THREE.Group();
+    floretGroup.position.y = PARAMS.flowers.floretPedicel;
+    floretPivot.add(floretGroup);
+    floretGroups.push(floretGroup);
+
+    // the visible pedicel stem from head center up to this floret's base
+    const pedicelMesh = new THREE.Mesh(pedicelGeometry, pedicelMaterial);
+    pedicelMesh.position.y = PARAMS.flowers.floretPedicel / 2;
+    floretPivot.add(pedicelMesh);
+
+
+
+    // Three concentric layers of lotus petals
+
+    const lotusLayers = [
+      { count: 9, scale: 1.00, tilt: 1.00 },
+      { count: 9, scale: 0.88, tilt: 0.78 },
+      { count: 7, scale: 0.73, tilt: 0.57 },
+      { count: 5, scale: 0.56, tilt: 0.38 }
+    ];
+
+
+    lotusLayers.forEach((layer, layerIndex) => {
+
+      for (
+        let petalIndex = 0;
+        petalIndex < layer.count;
+        petalIndex++
+      ) {
+
+        const petalPivot = new THREE.Group();
+
+        petalPivot.rotation.order = 'YXZ';
+
+        petalPivot.userData.baseAzimuth =
+          (petalIndex / layer.count) *
+          Math.PI * 2 +
+          layerIndex * 0.32;
+
+        petalPivot.userData.lotusTilt =
+          layer.tilt;
+
+        petalPivot.rotation.y =
+          petalPivot.userData.baseAzimuth;
+
+        const petalMesh = new THREE.Mesh(
+          petalGeometry,
+          petalMaterial
+        );
+
+        petalMesh.scale.setScalar(layer.scale);
+
+        petalMesh.position.y =
+          PARAMS.petals.baseOffset +
+          layerIndex * 0.035;
+
+        petalPivot.add(petalMesh);
+        floretGroup.add(petalPivot);
+        petalPivots.push(petalPivot);
+      }
+    });
+
+    // Golden central receptacle
+
+    const lotusCenter = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.085, 0.055, 0.055, 32
+        ),
+        new THREE.MeshStandardMaterial({
+            color: 0xb9bb49,
+            emissive: 0x171900,
+            roughness: 0.85
+        })
+    );
+
+    lotusCenter.position.y = 0.115;
+    floretGroup.add(lotusCenter);
+
+    // Small seed details on the receptacle
+    const seedGeometry =
+        new THREE.SphereGeometry(
+            0.009, 10, 8
+        );
+
+    const seedMaterial =
+        new THREE.MeshStandardMaterial({
+            color: 0x798a32,
+            roughness: 0.8
+        });
+
+    for (let i = 0; i < 13; i++) {
+
+        const angle = i * 2.399963;
+
+        const radius =
+            0.061 * Math.sqrt(i / 12);
+
+        const seed = new THREE.Mesh(
+            seedGeometry,
+            seedMaterial
+        );
+
+        seed.position.set(
+            Math.cos(angle) * radius,
+            0.144,
+            Math.sin(angle) * radius
+        );
+
+        seed.scale.y = 0.45;
+
+        floretGroup.add(seed);
+    }
+
+
+
+  }
+
+  // stamens are organized PER FLORET like the real flower: each floret gets
+  // its own ring of ~6 filaments rooted at its throat, fanning in a cone
+  // around the floret's OWN axis — they arch out of the flower face and
+  // curl upward at the tips, never sideways off the head
+  const stamensPerFloret = Math.max(1,
+    Math.floor(PARAMS.stamens.count / floretCount));
+  for (let stamenIndex = 0; stamenIndex < PARAMS.stamens.count; stamenIndex++) {
+    const floretIdx = stamenIndex % floretCount;
+    const withinIndex = Math.floor(stamenIndex / floretCount);
+    const stamenPivot = new THREE.Group();
+    stamenPivot.rotation.order = 'YXZ';
+    stamenPivot.rotation.y = (withinIndex / stamensPerFloret) * Math.PI * 2 +
+      headRandom() * 0.9;
+    const tiltT = Math.min(1, withinIndex / Math.max(1, stamensPerFloret - 1));
+    // FINAL cone angle off the floret axis — but the stamen STARTS nearly
+    // along the axis (tucked in the bud) and FALLS OUTWARD as it grows
+    const finalTiltRad = THREE.MathUtils.degToRad(
+      PARAMS.stamens.polarMinDeg +
+      (PARAMS.stamens.polarMaxDeg - PARAMS.stamens.polarMinDeg) * tiltT +
+      (headRandom() - 0.5) * 8);
+    stamenPivot.rotation.x = finalTiltRad * 0.15;   // bud pose: bundled up
+    const filamentMesh = new THREE.Mesh(stamenFullBuild.geometry, stamenMaterial);
+    const antherMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(PARAMS.stamens.antherSize, 6, 5), antherMaterial);
+    stamenPivot.add(filamentMesh);
+    stamenPivot.add(antherMesh);
+    floretGroups[floretIdx].add(stamenPivot);
+    // each stamen grows INDIVIDUALLY: its own final length and its own
+    // start delay within the extension window (frames 07-11)
+    const lengthScale = 1 - PARAMS.stamens.lengthVariation / 2 +
+      headRandom() * PARAMS.stamens.lengthVariation;
+    const growDelay = headRandom() * 0.3;
+    // root: the throat itself — the ORIGIN of the floret group it lives in
+    stamenEntries.push({ pivot: stamenPivot, filamentMesh, antherMesh,
+                         lengthScale, growDelay, finalTiltRad,
+                         rootStart: new THREE.Vector3(0, 0, 0) });
+  }
+
+  flowerHeads.push({ headGroup, floretPivots, petalPivots, stamenEntries, anchor,
+                     petalGeometry, orderIndex: 0 });
+}
+
+// deterministic shuffle -> the order the flowers take their turn blooming
+{
+  const shuffledIndices = flowerHeads.map((head, headIndex) => headIndex);
+  for (let shuffleIndex = shuffledIndices.length - 1; shuffleIndex > 0; shuffleIndex--) {
+    const swapIndex = Math.floor(headRandom() * (shuffleIndex + 1));
+    [shuffledIndices[shuffleIndex], shuffledIndices[swapIndex]] =
+      [shuffledIndices[swapIndex], shuffledIndices[shuffleIndex]];
+  }
+  shuffledIndices.forEach((headIndex, orderPosition) => {
+    flowerHeads[headIndex].orderIndex = orderPosition;
+  });
+}
+
+// lighting for the petals' standard material
+scene.add(
+    new THREE.AmbientLight(0xffffff, 0.85)
+);
+
+const softFill = new THREE.DirectionalLight(
+    0xffd9e9, 0.65
+);
+
+softFill.position.set(-3, 2, 4);
+scene.add(softFill);
+
+const rimLight = new THREE.DirectionalLight(
+    0xffefda, 0.8
+);
+
+rimLight.position.set(0, 4, -3);
+scene.add(rimLight);
+
+const keyLight = new THREE.DirectionalLight(0xffe0d0, 1.4);
+keyLight.position.set(2, 4, 5);
+scene.add(keyLight);
+
+/* =========================================================================
+   GROW REVEAL — branches appear generation by generation
+   ========================================================================= */
+function applyGrow(growAmount) {
+  const totalGenerations = PARAMS.plant.generations;
+  const visibleGenerations = growAmount * totalGenerations;
+
+  for (const branch of branches) {
+    const localT = THREE.MathUtils.clamp(visibleGenerations - branch.generation, 0, 1);
+    branch.stemMesh.visible = localT > 0.001;
+    // reveal the tube along its length (aligned to whole quads)
+    const quadCount = branch.indexCount / 6;
+    branch.stemMesh.geometry.setDrawRange(0, Math.ceil(localT * quadCount) * 6);
+  }
+
+  for (const head of flowerHeads) {
+    // flower scales in during the last 40% of its tip branch's growth
+    const tipProgress = visibleGenerations - (head.anchor.generation + 0.6);
+    const localT = THREE.MathUtils.clamp(tipProgress / 0.4, 0, 1);
+    const headScale = Math.max(0.0001, localT * PARAMS.flowers.scale);
+    head.headGroup.scale.setScalar(headScale);
+  }
+}
+
+/* =========================================================================
+   BLOOM — each head gets its own slice of the bloom range so the flowers
+   take turns: head N only starts once head N-1 is mostly open. For every
+   head we scrub the shared anime.js timeline to ITS local bloom and push
+   the resulting pose into that head's geometry and pivots.
+   ========================================================================= */
+function staggeredLocalBloom(globalBloom, orderIndex, headCount) {
+  const stagger = PARAMS.flowers.bloomStagger;      // 1 = one at a time
+  const spread = 1 + stagger * (headCount - 1);
+  return THREE.MathUtils.clamp(
+    globalBloom * spread - stagger * orderIndex, 0, 1);
+}
+
+const stamenRootScratch = new THREE.Vector3();
+
+function applyBloom(globalBloom) {
+  const headCount = flowerHeads.length;
+
+  for (const head of flowerHeads) {
+    const localBloom = staggeredLocalBloom(globalBloom, head.orderIndex, headCount);
+    bloomTimeline.seek(localBloom * BLOOM_TIMELINE_MS);   // fills bloomState
+
+    updatePetalGeometry(head.petalGeometry, bloomState.recurve);
+
+    const petalTiltRad = THREE.MathUtils.degToRad(bloomState.petalTilt);
+    const petalSpinRad = THREE.MathUtils.degToRad(bloomState.petalSpin);
+
+    for (const petalPivot of head.petalPivots) {
+      petalPivot.rotation.x =
+      petalTiltRad *
+      (petalPivot.userData.lotusTilt ?? 1);
+      // the corolla rotates open as the flower blooms
+      petalPivot.rotation.y = petalPivot.userData.baseAzimuth + petalSpinRad;
+    }
+    // each stamen GROWS individually: master progress minus its own delay,
+    // smooth-stepped, then applied as mesh scale (filament lengthens out of
+    // the flower; the anther rides its tip and swells in)
+    for (const stamenEntry of head.stamenEntries) {
+      const delayedT = (bloomState.stamen - stamenEntry.growDelay) /
+        (1 - stamenEntry.growDelay);
+      const growT = THREE.MathUtils.clamp(delayedT, 0, 1);
+      const easedT = growT * growT * (3 - 2 * growT);   // smoothstep
+      const scaleNow = Math.max(stamenEntry.lengthScale * easedT, 0.0001);
+
+      // the stamen rises out of the bud first, then FALLS OUTWARD into its
+      // final dome position as it lengthens
+      const fallT = Math.pow(easedT, 1.25);
+      stamenEntry.pivot.rotation.x =
+        stamenEntry.finalTiltRad * (0.15 + 0.85 * fallT);
+      // root stays ANCHORED at its floret's throat (sunk slightly into the
+      // corolla along the filament's own direction) — only the tilt falls
+      // outward, so full-bloom filaments emerge from the flower instead of
+      // floating in mid-air on the old dome-base radius
+      stamenRootScratch.set(0, 1, 0)
+        .applyEuler(stamenEntry.pivot.rotation)
+        .multiplyScalar(-PARAMS.stamens.rootSink);
+      stamenEntry.pivot.position.copy(stamenEntry.rootStart)
+        .add(stamenRootScratch);
+
+      stamenEntry.filamentMesh.scale.setScalar(scaleNow);
+      stamenEntry.filamentMesh.visible = easedT > 0.02;
+      stamenEntry.antherMesh.visible = easedT > 0.08;
+      stamenEntry.antherMesh.position.copy(stamenFullBuild.tipPosition)
+        .multiplyScalar(scaleNow);
+      stamenEntry.antherMesh.rotation.x = stamenFullBuild.tipAngle;
+      const antherGrow = Math.min(1, easedT * 1.6);
+      stamenEntry.antherMesh.scale.set(
+        0.7 * antherGrow, 2.4 * antherGrow, 0.7 * antherGrow);
+    }
+  }
+}
+
+/* =========================================================================
+   HAND TRACKING (MediaPipe) — pinch distance -> grow / bloom
+   Leftmost hand on screen = grow, rightmost = bloom.
+   ========================================================================= */
+const webcamVideo = document.getElementById('webcamVideo');
+let handLandmarker = null;
+let trackerStatus = 'loading…';   // shown in the HUD so failures are visible
+let handsDetected = 0;
+let leftHandSeen = false;    // user's physical left hand (grow)
+let rightHandSeen = false;   // user's physical right hand (bloom)
+const rawControl = { grow: 0, bloom: 0 };
+const smoothControl = { grow: 0, bloom: 0 };
+
+async function initWebcamAndHands() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 1280, height: 720 } });
+    webcamVideo.srcObject = stream;
+    await webcamVideo.play().catch(() => {});   // some browsers need an explicit play
+  } catch (mediaError) {
+    trackerStatus = 'no camera (' + (mediaError?.name || 'error') + ')';
+    console.warn('webcam unavailable — staying in debug mode', mediaError);
+    return;
+  }
+  try {
+    const filesetResolver = await FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+    const trackerOptions = {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+        delegate: 'GPU',
+      },
+      numHands: 2,
+      runningMode: 'VIDEO',
+    };
+    try {
+      handLandmarker = await HandLandmarker.createFromOptions(filesetResolver, trackerOptions);
+    } catch (gpuError) {
+      // GPU delegate fails on some machines/browsers — retry on CPU
+      console.warn('GPU delegate failed, retrying with CPU', gpuError);
+      trackerOptions.baseOptions.delegate = 'CPU';
+      handLandmarker = await HandLandmarker.createFromOptions(filesetResolver, trackerOptions);
+    }
+    trackerStatus = 'ready (' + trackerOptions.baseOptions.delegate + ')';
+  } catch (handError) {
+    trackerStatus = 'FAILED: ' + (handError?.message || handError).toString().slice(0, 60);
+    console.error('hand tracker failed to load — staying in debug mode', handError);
+  }
+}
+initWebcamAndHands();
+
+// pinch openness 0..1, normalized by hand size so camera distance doesn't
+// matter: ratio = (thumb tip <-> index tip) / (wrist <-> middle knuckle)
+function computePinchValue(landmarks) {
+  const thumbTip = landmarks[4];
+  const indexTip = landmarks[8];
+  const wrist = landmarks[0];
+  const middleKnuckle = landmarks[9];
+  const pinchGap = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+  const handScale = Math.hypot(
+    wrist.x - middleKnuckle.x, wrist.y - middleKnuckle.y);
+  if (handScale < 1e-5) return 0;
+  const pinchRatio = pinchGap / handScale;
+  const { pinchRatioMin, pinchRatioMax } = PARAMS.interaction;
+  return THREE.MathUtils.clamp(
+    (pinchRatio - pinchRatioMin) / (pinchRatioMax - pinchRatioMin), 0, 1);
+}
+
+/* ---- hand-tracking overlay: skeleton + pinch drawn over the camera ---- */
+const overlayCanvas = document.getElementById('handOverlay');
+const overlayContext = overlayCanvas.getContext('2d');
+const HAND_CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],        // thumb
+  [0,5],[5,6],[6,7],[7,8],        // index
+  [5,9],[9,10],[10,11],[11,12],   // middle
+  [9,13],[13,14],[14,15],[15,16], // ring
+  [13,17],[17,18],[18,19],[19,20],// pinky
+  [0,17],                         // palm edge
+];
+
+
+function drawHandOverlay(handsFound, handednessList) {
+
+  butterflyTip.active = false;
+
+  if (webcamVideo.videoWidth === 0) return;
+  
+  const overlayWidth = Math.round(
+      overlayCanvas.clientWidth
+  );
+
+  const overlayHeight = Math.round(
+      overlayCanvas.clientHeight
+  );
+
+  if (!overlayWidth || !overlayHeight) return;
+
+  if (overlayCanvas.width !== overlayWidth ||
+      overlayCanvas.height !== overlayHeight) {
+
+      overlayCanvas.width = overlayWidth;
+      overlayCanvas.height = overlayHeight;
+  }
+
+  overlayContext.clearRect(
+      0, 0, overlayWidth, overlayHeight
+  );
+
+  const videoWidth = webcamVideo.videoWidth;
+  const videoHeight = webcamVideo.videoHeight;
+
+  const scale = Math.max(
+      overlayWidth / videoWidth,
+      overlayHeight / videoHeight
+  );
+
+  const drawnWidth = videoWidth * scale;
+  const drawnHeight = videoHeight * scale;
+
+  const cropOffsetX =
+      (overlayWidth - drawnWidth) / 2;
+
+  const cropOffsetY =
+      (overlayHeight - drawnHeight) / 2;
+
+
+  for (let handIndex = 0; handIndex < handsFound.length; handIndex++) {
+    const landmarks = handsFound[handIndex];
+    const reportedLabel = handednessList[handIndex]?.[0]?.categoryName || '';
+    let isPhysicalLeft = reportedLabel === 'Right';
+    if (PARAMS.interaction.swapHands) isPhysicalLeft = !isPhysicalLeft;
+    const handColor = isPhysicalLeft ? '#43e97b' : '#ff4d6d';
+    // the video is mirrored on screen, so mirror x to match what you see
+    const toScreenX = (landmark) =>
+      cropOffsetX + (1 - landmark.x) * drawnWidth;
+    const toScreenY = (landmark) =>
+      
+      cropOffsetY + landmark.y * drawnHeight;
+
+    // Track the right index fingertip
+
+    if (!isPhysicalLeft) {
+
+        const fingertip = landmarks[8];
+
+        butterflyTip.x =
+            toScreenX(fingertip) /
+            overlayWidth * 2 - 1;
+
+        butterflyTip.y =
+            1 - toScreenY(fingertip) /
+            overlayHeight * 2;
+
+        butterflyTip.active = true;
+    }
+
+
+    // skeleton
+    overlayContext.globalAlpha = 0.75;
+    overlayContext.strokeStyle = handColor;
+    overlayContext.lineWidth = 2;
+    overlayContext.beginPath();
+    for (const [fromIdx, toIdx] of HAND_CONNECTIONS) {
+      overlayContext.moveTo(toScreenX(landmarks[fromIdx]), toScreenY(landmarks[fromIdx]));
+      overlayContext.lineTo(toScreenX(landmarks[toIdx]), toScreenY(landmarks[toIdx]));
+    }
+    overlayContext.stroke();
+
+    // joints
+    overlayContext.fillStyle = handColor;
+    for (const landmark of landmarks) {
+      overlayContext.beginPath();
+      overlayContext.arc(toScreenX(landmark), toScreenY(landmark), 3, 0, Math.PI * 2);
+      overlayContext.fill();
+    }
+
+    // the PINCH: thumb tip <-> index tip, gold, with the live value
+    const thumbTip = landmarks[4];
+    const indexTip = landmarks[8];
+    const pinchValue = computePinchValue(landmarks);
+    overlayContext.globalAlpha = 1;
+    overlayContext.strokeStyle = '#ffcf5e';
+    overlayContext.lineWidth = 4;
+    overlayContext.beginPath();
+    overlayContext.moveTo(toScreenX(thumbTip), toScreenY(thumbTip));
+    overlayContext.lineTo(toScreenX(indexTip), toScreenY(indexTip));
+    overlayContext.stroke();
+    for (const tipLandmark of [thumbTip, indexTip]) {
+      overlayContext.fillStyle = '#ffcf5e';
+      overlayContext.beginPath();
+      overlayContext.arc(toScreenX(tipLandmark), toScreenY(tipLandmark), 6, 0, Math.PI * 2);
+      overlayContext.fill();
+    }
+    const midX = (toScreenX(thumbTip) + toScreenX(indexTip)) / 2;
+    const midY = (toScreenY(thumbTip) + toScreenY(indexTip)) / 2 - 12;
+    const pinchLabel = `${isPhysicalLeft ? 'grow' : 'bloom'} ${pinchValue.toFixed(2)}`;
+    overlayContext.font = 'bold 18px monospace';
+    overlayContext.textAlign = 'center';
+    overlayContext.fillStyle = '#fff';
+    overlayContext.fillText(pinchLabel, midX, midY);
+  }
+}
+
+function readHands() {
+  if (!handLandmarker || webcamVideo.readyState < 2) {
+    handsDetected = 0; leftHandSeen = false; rightHandSeen = false; return;
+  }
+  let result;
+  try {
+    result = handLandmarker.detectForVideo(webcamVideo, performance.now());
+  } catch (detectError) {
+    // never let a detection hiccup kill the render loop
+    trackerStatus = 'detect error: ' + (detectError?.message || '').slice(0, 40);
+    handsDetected = 0; leftHandSeen = false; rightHandSeen = false; return;
+  }
+  const handsFound = result.landmarks || [];
+  const handednessList = result.handedness || result.handednesses || [];
+  handsDetected = handsFound.length;
+  leftHandSeen = false;
+  rightHandSeen = false;
+  drawHandOverlay(handsFound, handednessList);
+  if (handsFound.length === 0) return;
+
+  for (let handIndex = 0; handIndex < handsFound.length; handIndex++) {
+    const landmarks = handsFound[handIndex];
+    const pinchValue = computePinchValue(landmarks);
+
+    // MediaPipe labels handedness assuming a MIRRORED (selfie) image.
+    // We feed it the raw (unmirrored) webcam, so the label is flipped:
+    // reported "Right" = the user's physical LEFT hand, and vice versa.
+    const reportedLabel = handednessList[handIndex]?.[0]?.categoryName || '';
+    let isPhysicalLeft = reportedLabel === 'Right';
+    if (PARAMS.interaction.swapHands) isPhysicalLeft = !isPhysicalLeft;
+
+    if (isPhysicalLeft) {
+      rawControl.grow = pinchValue;    // LEFT hand -> grow
+      leftHandSeen = true;
+    } else {
+      rawControl.bloom = pinchValue;   // RIGHT hand -> bloom
+      rightHandSeen = true;
+    }
+  }
+}
+
+/* =========================================================================
+   MAIN LOOP
+   ========================================================================= */
+const hud = document.getElementById('hud');
+let debugEnabled = PARAMS.debug.enabled;
+let hudVisible = true;
+let pinnedBloom = null;         // null = auto-cycle; 0..1 = held at that value
+
+window.PARAMS = PARAMS;         // tweak live from the browser console!
+window.bloomState = bloomState; // watch the pose live
+window.scenery = { scene, camera, plantGroup, flowerHeads };  // console debugging
+
+window.addEventListener('keydown', (keyEvent) => {
+  if (keyEvent.key === 'd' || keyEvent.key === 'D') debugEnabled = !debugEnabled;
+  if (keyEvent.key === 'h' || keyEvent.key === 'H') {
+    hudVisible = !hudVisible;
+    hud.style.display = hudVisible ? 'block' : 'none';
+  }
+  // pin the debug bloom at a phase for tweaking: 1=bud 2=arch 3=full 0=cycle
+  if (keyEvent.key === '1') pinnedBloom = 0;
+  if (keyEvent.key === '2') pinnedBloom = 0.42;
+  if (keyEvent.key === '3') pinnedBloom = 1;
+  if (keyEvent.key === '0') pinnedBloom = null;
+});
+
+
+/* ====================================
+   LOTUS AWAKENING
+   Inner Glow + Water Ripples
+   ==================================== */
+
+const AWAKENING = {
+    glowIntensity: 0.18,
+    rippleCount: 5,
+    rippleSpeed: 0.35,
+    rippleRadius: 2.0,
+    rippleOpacity: 0.40
+};
+
+
+// ------------------------------------
+// GOLDEN GLOW TEXTURE
+// ------------------------------------
+
+function createGoldenGlowTexture() {
+
+    const canvas = document.createElement('canvas');
+
+    canvas.width = 128;
+    canvas.height = 128;
+
+    const ctx = canvas.getContext('2d');
+
+    const gradient = ctx.createRadialGradient(
+        64, 64, 0,
+        64, 64, 64
+    );
+
+    gradient.addColorStop(
+        0, 'rgba(255, 245, 195, 1)'
+    );
+
+    gradient.addColorStop(
+        0.15, 'rgba(255, 220, 130, 0.8)'
+    );
+
+    gradient.addColorStop(
+        0.38, 'rgba(255, 175, 100, 0.25)'
+    );
+
+    gradient.addColorStop(
+        1, 'rgba(255, 150, 100, 0)'
+    );
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 128, 128);
+
+    const texture = new THREE.CanvasTexture(canvas);
+
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    return texture;
+}
+
+
+const goldenGlowTexture = createGoldenGlowTexture();
+
+
+// ------------------------------------
+// INNER GLOW FOR EACH LOTUS
+// ------------------------------------
+
+const lotusGlows = [];
+
+for (const head of flowerHeads) {
+
+    const glowMaterial = new THREE.SpriteMaterial({
+        map: goldenGlowTexture,
+        color: 0xffdca0,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: true
+    });
+
+    const glow = new THREE.Sprite(glowMaterial);
+
+    glow.position.set(
+        0,
+        PARAMS.flowers.floretPedicel + 0.26,
+        0
+    );
+
+    glow.scale.set(0.7, 0.7, 1);
+
+    head.headGroup.add(glow);
+
+    const light = new THREE.PointLight(
+        0xffc77a,
+        0,
+        1.8,
+        2
+    );
+
+    light.position.copy(glow.position);
+
+    head.headGroup.add(light);
+
+    lotusGlows.push({
+        head,
+        glow,
+        light
+    });
+}
+
+
+// ------------------------------------
+// WATER RIPPLE TEXTURE
+// ------------------------------------
+
+function createRippleTexture() {
+
+    const canvas = document.createElement('canvas');
+
+    canvas.width = 256;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext('2d');
+
+    ctx.clearRect(0, 0, 256, 256);
+
+    ctx.strokeStyle = 'rgba(255,255,255,1)';
+
+    ctx.shadowColor = 'rgba(255,190,220,0.8)';
+    ctx.shadowBlur = 8;
+
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+
+    ctx.arc(
+        128,
+        128,
+        108,
+        0,
+        Math.PI * 2
+    );
+
+    ctx.stroke();
+
+    const texture = new THREE.CanvasTexture(canvas);
+
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    return texture;
+}
+
+
+const rippleTexture = createRippleTexture();
+
+
+// ------------------------------------
+// CREATE WATER RIPPLES
+// ------------------------------------
+
+const rippleGroup = new THREE.Group();
+
+rippleGroup.position.set(
+    0,
+    -1.57,
+    0
+);
+
+scene.add(rippleGroup);
+
+const waterRipples = [];
+
+const rippleGeometry = new THREE.PlaneGeometry(
+    2,
+    2
+);
+
+for (
+    let i = 0;
+    i < AWAKENING.rippleCount;
+    i++
+) {
+
+    const material = new THREE.MeshBasicMaterial({
+        map: rippleTexture,
+        color: i % 2 === 0
+            ? 0xff9fcf
+            : 0xffdfa0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending
+    });
+
+    const ripple = new THREE.Mesh(
+        rippleGeometry,
+        material
+    );
+
+    ripple.rotation.x = -Math.PI / 2;
+
+    ripple.position.y = i * 0.002;
+
+    rippleGroup.add(ripple);
+
+    waterRipples.push({
+        mesh: ripple,
+        phase: i / AWAKENING.rippleCount
+    });
+}
+
+
+// ------------------------------------
+// UPDATE INTERACTIVE EFFECTS
+// ------------------------------------
+
+function updateLotusAwakening(
+    grow,
+    bloom,
+    time
+) {
+
+    grow = THREE.MathUtils.clamp(
+        grow, 0, 1
+    );
+
+    bloom = THREE.MathUtils.clamp(
+        bloom, 0, 1
+    );
+
+    const bloomEnergy =
+        THREE.MathUtils.smoothstep(
+            bloom,
+            0.25,
+            1
+        );
+
+    // Warm illumination on the petals
+
+    petalMaterial.emissiveIntensity =
+        0.35 + bloomEnergy * 0.30;
+
+
+    // Golden glow in each flower
+
+    for (const item of lotusGlows) {
+
+        const localBloom = staggeredLocalBloom(
+            bloom,
+            item.head.orderIndex,
+            flowerHeads.length
+        );
+
+        const energy =
+            THREE.MathUtils.smoothstep(
+                localBloom,
+                0.30,
+                1
+            );
+
+        const pulse =
+            0.94 + Math.sin(time * 2) * 0.06;
+
+        const visibility =
+            grow > 0.85 ? 1 : 0;
+
+        item.glow.material.opacity =
+            energy * pulse *
+            visibility * 0.065;
+
+        const size =
+            0.18 + energy * 0.12;
+
+        item.glow.scale.set(
+            size,
+            size,
+            1
+        );
+
+        item.light.intensity =
+            energy *
+            visibility *
+            AWAKENING.glowIntensity;
+    }
+
+
+    // Expanding water ripples
+
+    for (const ripple of waterRipples) {
+
+        const phase = (
+            time * AWAKENING.rippleSpeed +
+            ripple.phase
+        ) % 1;
+
+        const radius =
+            0.1 +
+            phase *
+            AWAKENING.rippleRadius *
+            (0.4 + grow * 0.6);
+
+        ripple.mesh.scale.set(
+            radius,
+            radius,
+            1
+        );
+
+        const fade = Math.sin(
+            Math.PI * phase
+        );
+
+        ripple.mesh.material.opacity =
+            fade *
+            grow *
+            (0.3 + bloomEnergy * 0.7) *
+            AWAKENING.rippleOpacity;
+    }
+}
+
+
+
+
+/* ====================================
+   LOTUS NATURE EDITION
+   Leaves, dew and golden particles
+   ==================================== */
+
+const NATURE = {
+    leafCount: 5,
+    dewPerLeaf: 12,
+    particleCount: 55,
+    leafColor: 0x265b48,
+    particleColor: 0xffda87
+};
+
+const lotusLeaves = [];
+
+const natureRandom = makeSeededRandom(2026);
+
+
+// ------------------------------------
+// NATURAL WAVY LOTUS LEAF SURFACE
+// ------------------------------------
+
+function leafPoint(r, angle) {
+
+    const edgeWave =
+        1 + 0.055 * Math.sin(angle * 7);
+
+    const radius =
+        r * 0.62 * edgeWave;
+
+    const y =
+        0.10 * r * r +
+        0.045 *
+        Math.sin(angle * 7) *
+        Math.pow(r, 3) +
+        0.015 *
+        Math.sin(angle * 13) * r;
+
+    return new THREE.Vector3(
+        Math.cos(angle) * radius,
+        y,
+        Math.sin(angle) * radius
+    );
+}
+
+
+// ------------------------------------
+// LEAF GEOMETRY
+// ------------------------------------
+
+function createLotusLeafGeometry() {
+
+    const positions = [];
+    const colors = [];
+    const indices = [];
+
+    const radialSteps = 12;
+    const angleSteps = 64;
+
+    const innerColor =
+        new THREE.Color(0x719b56);
+
+    const outerColor =
+        new THREE.Color(NATURE.leafColor);
+
+    for (let ring = 0; ring <= radialSteps; ring++) {
+
+        const r = ring / radialSteps;
+
+        for (let s = 0; s <= angleSteps; s++) {
+
+            const angle =
+                s / angleSteps * Math.PI * 2;
+
+            const p = leafPoint(r, angle);
+
+            positions.push(p.x, p.y, p.z);
+
+            const color =
+                innerColor.clone().lerp(
+                    outerColor,
+                    Math.pow(r, 0.7)
+                );
+
+            const vein =
+                0.94 +
+                0.06 * Math.cos(angle * 16);
+
+            color.multiplyScalar(vein);
+
+            colors.push(
+                color.r,
+                color.g,
+                color.b
+            );
+
+            if (ring < radialSteps &&
+                s < angleSteps) {
+
+                const a =
+                    ring * (angleSteps + 1) + s;
+
+                const b =
+                    a + angleSteps + 1;
+
+                indices.push(
+                    a, a + 1, b,
+                    b, a + 1, b + 1
+                );
+            }
+        }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+
+    geometry.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(
+            positions, 3
+        )
+    );
+
+    geometry.setAttribute(
+        'color',
+        new THREE.Float32BufferAttribute(
+            colors, 3
+        )
+    );
+
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+
+    return geometry;
+}
+
+
+const lotusLeafGeometry =
+    createLotusLeafGeometry();
+
+const lotusLeafMaterial =
+    new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.48,
+        metalness: 0,
+        side: THREE.DoubleSide
+    });
+
+
+// ------------------------------------
+// LEAF VEINS
+// ------------------------------------
+
+function addLeafVeins(group) {
+
+    const veinMaterial =
+        new THREE.LineBasicMaterial({
+            color: 0xa4bb78,
+            transparent: true,
+            opacity: 0.22
+        });
+
+    for (let i = 0; i < 16; i++) {
+
+        const angle =
+            i / 16 * Math.PI * 2;
+
+        const points = [];
+
+        for (let j = 0; j <= 18; j++) {
+
+            const r = j / 18 * 0.94;
+
+            const p = leafPoint(
+                r,
+                angle + 0.04 * r
+            );
+
+            p.y += 0.003;
+
+            points.push(p);
+        }
+
+        const geometry =
+            new THREE.BufferGeometry()
+                .setFromPoints(points);
+
+        group.add(
+            new THREE.Line(
+                geometry,
+                veinMaterial
+            )
+        );
+    }
+}
+
+
+// ------------------------------------
+// DEW DROPLETS
+// ------------------------------------
+
+const dewGeometry =
+    new THREE.SphereGeometry(
+        1, 10, 8
+    );
+
+const dewMaterial =
+    new THREE.MeshPhongMaterial({
+        color: 0xe1f5f5,
+        transparent: true,
+        opacity: 0.56,
+        shininess: 110,
+        specular: 0xffffff,
+        depthWrite: false
+    });
+
+const dewHighlightMaterial =
+    new THREE.MeshBasicMaterial({
+        color: 0xffffff
+    });
+
+
+function addDewDrops(group) {
+
+    for (let i = 0; i < NATURE.dewPerLeaf; i++) {
+
+        const r =
+            0.12 +
+            natureRandom() * 0.76;
+
+        const angle =
+            natureRandom() * Math.PI * 2;
+
+        const p = leafPoint(r, angle);
+
+        const size =
+            0.012 +
+            natureRandom() * 0.020;
+
+        const drop = new THREE.Mesh(
+            dewGeometry,
+            dewMaterial
+        );
+
+        drop.scale.set(
+            size,
+            size * 0.7,
+            size
+        );
+
+        drop.position.copy(p);
+        drop.position.y += size * 0.45;
+
+        group.add(drop);
+
+        const highlight = new THREE.Mesh(
+            dewGeometry,
+            dewHighlightMaterial
+        );
+
+        highlight.scale.setScalar(
+            size * 0.16
+        );
+
+        highlight.position.copy(drop.position);
+
+        highlight.position.y += size * 0.55;
+        highlight.position.x -= size * 0.22;
+
+        group.add(highlight);
+    }
+}
+
+
+// ------------------------------------
+// CREATE FIVE GROWING LEAVES
+// ------------------------------------
+
+for (let i = 0; i < NATURE.leafCount; i++) {
+
+    const leafGroup = new THREE.Group();
+
+    const angle = i * 2.399963;
+
+    const height =
+        -1.30 + i * 0.43;
+
+    const reach =
+        0.95 + (i % 2) * 0.38;
+
+    const end = new THREE.Vector3(
+        Math.cos(angle) * reach,
+        0.18 + (i % 2) * 0.09,
+        Math.sin(angle) * reach
+    );
+
+    // Small curved stalk connecting the leaf
+    // to the main plant
+
+    const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(
+            end.x * 0.48,
+            -0.05,
+            end.z * 0.48
+        ),
+        end.clone()
+    ]);
+
+    const leafStalk = new THREE.Mesh(
+        new THREE.TubeGeometry(
+            curve,
+            14,
+            0.012,
+            6,
+            false
+        ),
+        stemMaterial
+    );
+
+    leafGroup.add(leafStalk);
+
+    const bladeGroup = new THREE.Group();
+
+    bladeGroup.position.copy(end);
+
+    const blade = new THREE.Mesh(
+        lotusLeafGeometry,
+        lotusLeafMaterial
+    );
+
+    bladeGroup.add(blade);
+
+    addLeafVeins(bladeGroup);
+    addDewDrops(bladeGroup);
+
+    leafGroup.add(bladeGroup);
+
+    leafGroup.position.set(
+        0,
+        height,
+        0
+    );
+
+    leafGroup.scale.setScalar(0.0001);
+
+    plantGroup.add(leafGroup);
+
+    lotusLeaves.push({
+        group: leafGroup,
+        blade: bladeGroup,
+        delay: 0.12 + i * 0.12,
+        size: 0.75 + natureRandom() * 0.30,
+        phase: natureRandom() * Math.PI * 2
+    });
+}
+
+
+// ------------------------------------
+// GOLDEN LIGHT PARTICLES
+// ------------------------------------
+
+const goldenParticlesGeometry =
+    new THREE.BufferGeometry();
+
+const particlePositions =
+    new Float32Array(
+        NATURE.particleCount * 3
+    );
+
+const particleData = [];
+
+for (let i = 0; i < NATURE.particleCount; i++) {
+
+    particleData.push({
+        angle: natureRandom() * Math.PI * 2,
+        radius: 0.35 + natureRandom() * 1.5,
+        phase: natureRandom(),
+        speed: 0.08 + natureRandom() * 0.12
+    });
+}
+
+goldenParticlesGeometry.setAttribute(
+    'position',
+    new THREE.BufferAttribute(
+        particlePositions, 3
+    )
+);
+
+const goldenParticlesMaterial =
+    new THREE.PointsMaterial({
+        color: NATURE.particleColor,
+        size: 0.065,
+        map: goldenGlowTexture,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.NormalBlending
+    });
+
+const goldenParticles = new THREE.Points(
+    goldenParticlesGeometry,
+    goldenParticlesMaterial
+);
+
+goldenParticles.frustumCulled = false;
+
+plantGroup.add(goldenParticles);
+
+
+// ------------------------------------
+// INTERACTIVE NATURE ANIMATION
+// ------------------------------------
+
+function updateLotusNature(
+    grow,
+    bloom,
+    time
+) {
+
+    // Leaves grow gradually with left hand
+
+    for (const leaf of lotusLeaves) {
+
+        const progress =
+            THREE.MathUtils.smoothstep(
+                grow,
+                leaf.delay,
+                leaf.delay + 0.18
+            );
+
+        leaf.group.visible = progress > 0.001;
+
+        leaf.group.scale.setScalar(
+            Math.max(0.0001, progress)
+        );
+
+        leaf.blade.scale.setScalar(
+            leaf.size
+        );
+
+        leaf.blade.rotation.x =
+            0.13 +
+            Math.sin(time * 0.8 + leaf.phase)
+            * 0.025;
+
+        leaf.blade.rotation.z =
+            Math.sin(time * 0.6 + leaf.phase)
+            * 0.035;
+    }
+
+
+    // Golden particles appear with bloom
+
+    const energy =
+        THREE.MathUtils.smoothstep(
+            bloom, 0.35, 1
+        ) *
+        THREE.MathUtils.smoothstep(
+            grow, 0.65, 1
+        );
+
+    goldenParticlesMaterial.opacity =
+        energy * 0.65;
+
+    for (let i = 0; i < NATURE.particleCount; i++) {
+
+        const p = particleData[i];
+
+        const angle =
+            p.angle + time * p.speed;
+
+        const rise =
+            (p.phase + time * 0.09) % 1;
+
+        const index = i * 3;
+
+        particlePositions[index] =
+            Math.cos(angle) * p.radius;
+
+        particlePositions[index + 1] =
+            -0.2 + rise * 3.9;
+
+        particlePositions[index + 2] =
+            Math.sin(angle) * p.radius;
+    }
+
+    goldenParticlesGeometry
+        .attributes.position.needsUpdate = true;
+}
+
+
+
+
+/* ====================================
+   GOLDEN BUTTERFLIES
+   Interactive Lotus Awakening
+   ==================================== */
+
+const BUTTERFLIES = {
+    count: 3,
+    size: 0.46,
+    appearanceBloom: 0.90,
+    attraction: 0.035,
+    wingSpeed: 7,
+    trailLength: 32
+};
+
+const butterflies = [];
+
+const butterflyTip = {
+    x: 0,
+    y: 0,
+    active: false
+};
+
+
+// ------------------------------------
+// GOLDEN WING TEXTURE
+// ------------------------------------
+
+
+
+function createWingTexture() {
+
+    const canvas = document.createElement('canvas');
+
+    canvas.width = 512;
+    canvas.height = 512;
+
+    const ctx = canvas.getContext('2d');
+
+    const gradient = ctx.createLinearGradient(
+        0, 512, 512, 0
+    );
+
+    gradient.addColorStop(0.00, '#28588e');
+    gradient.addColorStop(0.20, '#68bce8');
+    gradient.addColorStop(0.38, '#d9f7ff');
+    gradient.addColorStop(0.52, '#8ba7e8');
+    gradient.addColorStop(0.68, '#b9edff');
+    gradient.addColorStop(0.83, '#e9ddff');
+    gradient.addColorStop(1.00, '#f4fdff');
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 512, 512);
+
+
+    // Pearlescent reflections
+
+    const pearl = ctx.createRadialGradient(
+        310, 140, 0,
+        310, 140, 230
+    );
+
+    pearl.addColorStop(
+        0, 'rgba(255,255,255,0.85)'
+    );
+
+    pearl.addColorStop(
+        0.30, 'rgba(173,229,255,0.40)'
+    );
+
+    pearl.addColorStop(
+        0.65, 'rgba(185,150,255,0.22)'
+    );
+
+    pearl.addColorStop(
+        1, 'rgba(255,255,255,0)'
+    );
+
+    ctx.fillStyle = pearl;
+    ctx.fillRect(0, 0, 512, 512);
+
+
+    // Delicate crystal facets
+
+    const random = makeSeededRandom(2031);
+
+    for (let i = 0; i < 80; i++) {
+
+        const x = random() * 512;
+        const y = random() * 512;
+        const size = 12 + random() * 65;
+
+        ctx.beginPath();
+
+        ctx.moveTo(x, y);
+
+        ctx.lineTo(
+            x + size,
+            y - size * 0.35
+        );
+
+        ctx.lineTo(
+            x + size * 0.45,
+            y + size
+        );
+
+        ctx.closePath();
+
+        ctx.fillStyle =
+            i % 2 === 0
+            ? 'rgba(255,255,255,0.07)'
+            : 'rgba(92,151,227,0.08)';
+
+        ctx.fill();
+    }
+
+
+    // Fine translucent silver veins
+
+    ctx.lineWidth = 1.2;
+
+    for (let i = 0; i < 13; i++) {
+
+        const y = 35 + i * 37;
+
+        ctx.strokeStyle =
+            'rgba(224,249,255,0.22)';
+
+        ctx.beginPath();
+
+        ctx.moveTo(0, 256);
+
+        ctx.bezierCurveTo(
+            130, 240,
+            300, y,
+            512, y
+        );
+
+        ctx.stroke();
+    }
+
+
+    // Crystal sparkle details
+
+    for (let i = 0; i < 450; i++) {
+
+        const x = random() * 512;
+        const y = random() * 512;
+
+        const radius =
+            0.4 + random() * 1.8;
+
+        ctx.fillStyle =
+            `rgba(238,252,255,${0.15 + random() * 0.65})`;
+
+        ctx.beginPath();
+
+        ctx.arc(
+            x, y, radius,
+            0, Math.PI * 2
+        );
+
+        ctx.fill();
+    }
+
+
+    // Larger diamond highlights
+
+    for (let i = 0; i < 18; i++) {
+
+        const x = random() * 512;
+        const y = random() * 512;
+        const size = 2 + random() * 5;
+
+        ctx.fillStyle =
+            'rgba(255,255,255,0.85)';
+
+        ctx.beginPath();
+
+        ctx.moveTo(x, y - size);
+        ctx.lineTo(x + size * 0.35, y);
+        ctx.lineTo(x, y + size);
+        ctx.lineTo(x - size * 0.35, y);
+
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    return texture;
+}
+
+const wingTexture = createWingTexture();
+
+
+// ------------------------------------
+// CREATE ORGANIC BUTTERFLY WINGS
+// ------------------------------------
+
+function createButterflyWing() {
+
+    const wing = new THREE.Group();
+
+    const upperShape = new THREE.Shape();
+
+    upperShape.moveTo(0, 0);
+
+    upperShape.bezierCurveTo(
+        0.10, 0.20,
+        0.38, 0.58,
+        0.76, 0.52
+    );
+
+    upperShape.bezierCurveTo(
+        1.05, 0.43,
+        0.98, 0.12,
+        0.70, -0.02
+    );
+
+    upperShape.bezierCurveTo(
+        0.42, -0.15,
+        0.18, -0.10,
+        0, 0
+    );
+
+
+    const lowerShape = new THREE.Shape();
+
+    lowerShape.moveTo(0, 0);
+
+    lowerShape.bezierCurveTo(
+        0.28, -0.04,
+        0.76, -0.12,
+        0.68, -0.48
+    );
+
+    lowerShape.bezierCurveTo(
+        0.62, -0.76,
+        0.32, -0.72,
+        0.15, -0.45
+    );
+
+    lowerShape.quadraticCurveTo(
+        0.04, -0.21,
+        0, 0
+    );
+
+
+    const material = new THREE.MeshPhysicalMaterial({
+        map: wingTexture,
+        color: 0xffffff,
+
+        transparent: true,
+        opacity: 0,
+
+        roughness: 0.09,
+        metalness: 0.18,
+
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.035,
+
+        iridescence: 0.85,
+        iridescenceIOR: 1.35,
+        iridescenceThicknessRange: [160, 480],
+        specularIntensity: 1.0,
+        specularColor: new THREE.Color(0xe3f5ff),
+
+        emissive: 0x397cba,
+        emissiveIntensity: 0.18,
+
+        side: THREE.DoubleSide,
+        depthWrite: false
+    });
+
+
+    for (const shape of [upperShape, lowerShape]) {
+
+        const geometry =
+            new THREE.ExtrudeGeometry(shape, {
+        depth: 0.035,
+        bevelEnabled: true,
+        bevelThickness: 0.012,
+        bevelSize: 0.009,
+        bevelSegments: 2,
+        curveSegments: 24,
+        steps: 1
+    });
+
+        const positions =
+            geometry.attributes.position;
+
+        const uv =
+            geometry.attributes.uv;
+
+        for (let i = 0; i < positions.count; i++) {
+
+            uv.setXY(
+                i,
+                positions.getX(i),
+                (positions.getY(i) + 0.76) / 1.34
+            );
+        }
+
+        
+        // Add a curved crystal surface
+
+        for (let i = 0; i < positions.count; i++) {
+
+            const x = positions.getX(i);
+            const y = positions.getY(i);
+
+            const curvature =
+                0.10 *
+                Math.sin(x * Math.PI) *
+                Math.cos(y * 1.7);
+
+            positions.setZ(
+        i,
+        positions.getZ(i) + curvature - 0.0175
+    );
+        }
+
+        positions.needsUpdate = true;
+        geometry.computeVertexNormals();
+
+        uv.needsUpdate = true;
+
+
+        wing.add(
+            new THREE.Mesh(geometry, material)
+        );
+    }
+
+
+    // Fine golden wing veins
+
+    const veinMaterial =
+        new THREE.LineBasicMaterial({
+            color: 0xc9edff,
+            transparent: true,
+            opacity: 0
+        });
+
+    const veinTips = [
+        [0.38, 0.43],
+        [0.59, 0.51],
+        [0.76, 0.48],
+        [0.92, 0.29],
+        [0.84, 0.12],
+        [0.69, 0.00],
+        [0.66, -0.24],
+        [0.62, -0.43],
+        [0.43, -0.61],
+        [0.25, -0.52]
+    ];
+
+    for (const tip of veinTips) {
+
+        const points = [
+            new THREE.Vector3(0, 0, 0.008),
+            new THREE.Vector3(
+                tip[0] * 0.5,
+                tip[1] * 0.65,
+                0.008
+            ),
+            new THREE.Vector3(
+                tip[0],
+                tip[1],
+                0.008
+            )
+        ];
+
+        wing.add(
+            new THREE.Line(
+                new THREE.BufferGeometry()
+                    .setFromPoints(points),
+                veinMaterial
+            )
+        );
+    }
+
+
+
+
+    // Bright crystal outlines
+
+    for (const shape of [upperShape, lowerShape]) {
+
+        const points = shape.getPoints(72);
+
+        const outline = points.map(p => {
+
+            const z =
+                0.10 *
+                Math.sin(p.x * Math.PI) *
+                Math.cos(p.y * 1.7);
+
+            return new THREE.Vector3(
+                p.x, p.y, z + 0.009
+            );
+        });
+
+        wing.add(
+            new THREE.LineLoop(
+                new THREE.BufferGeometry()
+                    .setFromPoints(outline),
+                veinMaterial
+            )
+        );
+    }
+
+    // Small branching silver veins
+
+    for (const tip of veinTips) {
+
+        const x = tip[0];
+        const y = tip[1];
+
+        for (const side of [-1, 1]) {
+
+            const vein = [
+                new THREE.Vector3(
+                    x * 0.40,
+                    y * 0.40,
+                    0.06
+                ),
+
+                new THREE.Vector3(
+                    x * 0.62,
+                    y * 0.65,
+                    0.08
+                ),
+
+                new THREE.Vector3(
+                    x * 0.80,
+                    y * 0.80 + side * 0.045,
+                    0.07
+                )
+            ];
+
+            wing.add(
+                new THREE.Line(
+                    new THREE.BufferGeometry()
+                        .setFromPoints(vein),
+                    veinMaterial
+                )
+            );
+        }
+    }
+
+
+    return {
+        group: wing,
+        material,
+        veinMaterial
+    };
+}
+
+
+// ------------------------------------
+// CREATE THREE BUTTERFLIES
+// ------------------------------------
+
+for (let i = 0; i < BUTTERFLIES.count; i++) {
+
+    const group = new THREE.Group();
+
+    const leftWing = createButterflyWing();
+    const rightWing = createButterflyWing();
+
+    leftWing.group.scale.x = -1;
+
+    group.add(leftWing.group);
+    group.add(rightWing.group);
+
+
+    // Golden butterfly body
+
+    const bodyMaterial =
+        new THREE.MeshPhysicalMaterial({
+            color: 0x77c9ed,
+            roughness: 0.16,
+            metalness: 0.25,
+            clearcoat: 1,
+            iridescence: 0.7,
+            emissive: 0x245b86,
+            emissiveIntensity: 0.35,
+            transparent: true,
+            opacity: 0
+        });
+
+    const body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.065, 10, 8),
+        bodyMaterial
+    );
+
+    body.scale.set(0.65, 3.0, 0.65);
+
+    
+    group.add(body);
+
+    // Crystal head
+
+    const crystalHead = new THREE.Mesh(
+        new THREE.SphereGeometry(0.075, 16, 12),
+        bodyMaterial
+    );
+
+    crystalHead.position.y = 0.16;
+
+    group.add(crystalHead);
+
+
+    // Diamond antenna tips
+
+    for (const side of [-1, 1]) {
+
+        const crystalTip = new THREE.Mesh(
+            new THREE.IcosahedronGeometry(0.028, 1),
+            bodyMaterial
+        );
+
+        crystalTip.position.set(
+            side * 0.14,
+            0.30,
+            0
+        );
+
+        group.add(crystalTip);
+    }
+
+
+
+    // Small curved antennae
+
+    const antennaMaterial =
+        new THREE.LineBasicMaterial({
+            color: 0xd7f5ff,
+            transparent: true,
+            opacity: 0
+        });
+
+    for (const side of [-1, 1]) {
+
+        const antennaPoints = [
+            new THREE.Vector3(0, 0.15, 0),
+            new THREE.Vector3(
+                side * 0.06, 0.25, 0
+            ),
+            new THREE.Vector3(
+                side * 0.14, 0.30, 0
+            )
+        ];
+
+        group.add(
+            new THREE.Line(
+                new THREE.BufferGeometry()
+                    .setFromPoints(antennaPoints),
+                antennaMaterial
+            )
+        );
+    }
+
+    group.scale.setScalar(BUTTERFLIES.size);
+
+    group.visible = false;
+
+    scene.add(group);
+
+
+    // Golden particle trail
+
+    const trailPositions =
+        new Float32Array(
+            BUTTERFLIES.trailLength * 3
+        );
+
+    const trailGeometry =
+        new THREE.BufferGeometry();
+
+    trailGeometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(
+            trailPositions, 3
+        )
+    );
+
+    const trailMaterial =
+        new THREE.PointsMaterial({
+            color: i % 2 === 0
+                ? 0x75d8ff
+                : 0xddeeff,
+            size: 0.045,
+            map: goldenGlowTexture,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false
+        });
+
+    const trail = new THREE.Points(
+        trailGeometry,
+        trailMaterial
+    );
+
+    trail.frustumCulled = false;
+
+    scene.add(trail);
+
+    butterflies.push({
+        group,
+        leftWing,
+        rightWing,
+        bodyMaterial,
+        antennaMaterial,
+        trail,
+        trailPositions,
+        trailGeometry,
+        trailMaterial,
+        phase: i * 2.399963,
+        opacity: 0,
+        initialized: false
+    });
+}
+
+
+// ------------------------------------
+// FINGERTIP POSITION IN 3D SPACE
+// ------------------------------------
+
+const butterflyRaycaster =
+    new THREE.Raycaster();
+
+const butterflyPlane =
+    new THREE.Plane();
+
+const butterflyDirection =
+    new THREE.Vector3();
+
+const butterflyTarget =
+    new THREE.Vector3();
+
+const butterflyScreen =
+    new THREE.Vector2();
+
+
+function getFingertipTarget() {
+
+    if (!butterflyTip.active ||
+        (!leftHandSeen && !rightHandSeen)) {
+
+        return null;
+    }
+
+    butterflyScreen.set(
+        butterflyTip.x,
+        butterflyTip.y
+    );
+
+    camera.getWorldDirection(
+        butterflyDirection
+    );
+
+    butterflyPlane.setFromNormalAndCoplanarPoint(
+        butterflyDirection,
+        new THREE.Vector3(0, 1.2, 0)
+    );
+
+    butterflyRaycaster.setFromCamera(
+        butterflyScreen,
+        camera
+    );
+
+    return butterflyRaycaster.ray.intersectPlane(
+        butterflyPlane,
+        butterflyTarget
+    );
+}
+
+
+// ------------------------------------
+// BUTTERFLY FLIGHT ANIMATION
+// ------------------------------------
+
+const butterflyOrbitCenter =
+    new THREE.Vector3();
+
+const butterflyFlightTarget =
+    new THREE.Vector3();
+
+
+function updateGoldenButterflies(
+    grow,
+    bloom,
+    time,
+    delta
+) {
+
+    const energy =
+        THREE.MathUtils.smoothstep(
+            bloom,
+            BUTTERFLIES.appearanceBloom,
+            1
+        ) *
+        THREE.MathUtils.smoothstep(
+            grow, 0.85, 1
+        );
+
+    plantGroup.updateMatrixWorld(true);
+
+    camera.updateMatrixWorld(true);
+
+    const fingertip = getFingertipTarget();
+
+    butterflies.forEach((item, i) => {
+
+        const fadeSpeed =
+            1 - Math.exp(-delta * 4);
+
+        item.opacity +=
+            (energy - item.opacity) *
+            fadeSpeed;
+
+        
+        item.group.visible =
+            item.opacity > 0.01;
+
+        // Butterflies gradually form as they appear
+
+        const formation =
+            0.12 + 0.88 * item.opacity;
+
+        item.group.scale.setScalar(
+            BUTTERFLIES.size * formation
+        );
+
+
+        item.trail.visible =
+            item.group.visible;
+
+        if (!item.group.visible) {
+
+            item.initialized = false;
+            return;
+        }
+
+
+        // Orbit around individual lotus flowers
+
+        const head =
+            flowerHeads[i % flowerHeads.length];
+
+        head.headGroup.getWorldPosition(
+            butterflyOrbitCenter
+        );
+
+        const angle =
+            time * (0.65 + i * 0.09) +
+            item.phase;
+
+        butterflyFlightTarget.set(
+            butterflyOrbitCenter.x +
+                Math.cos(angle) * 0.82,
+
+            butterflyOrbitCenter.y +
+                0.45 +
+                Math.sin(time * 1.8 + i) * 0.22,
+
+            butterflyOrbitCenter.z +
+                Math.sin(angle) * 0.60
+        );
+
+
+        // One butterfly follows the index finger
+
+        if (i === 0 &&
+            fingertip &&
+            energy > 0.75) {
+
+            butterflyFlightTarget.copy(fingertip);
+
+            butterflyFlightTarget.y += 0.09;
+
+            butterflyFlightTarget.x +=
+                Math.sin(time * 2) * 0.05;
+        }
+
+
+        if (!item.initialized) {
+
+            item.group.position.copy(
+                butterflyFlightTarget
+            );
+
+            for (
+                let j = 0;
+                j < item.trailPositions.length;
+                j += 3
+            ) {
+
+                item.trailPositions[j] =
+                    item.group.position.x;
+
+                item.trailPositions[j + 1] =
+                    item.group.position.y;
+
+                item.trailPositions[j + 2] =
+                    item.group.position.z;
+            }
+
+            item.initialized = true;
+
+        } else {
+
+            item.group.position.lerp(
+                butterflyFlightTarget,
+
+                1 - Math.exp(
+                    -delta *
+                    BUTTERFLIES.attraction * 60
+                )
+            );
+        }
+
+
+        // Always face the camera
+
+        item.group.quaternion.copy(
+            camera.quaternion
+        );
+
+        item.group.rotateZ(
+            Math.sin(time * 2 + i) * 0.18
+        );
+
+
+        // Animated wing flapping
+
+        const nearFinger =
+            i === 0 &&
+            fingertip &&
+            item.group.position.distanceTo(
+                fingertip
+            ) < 0.35;
+
+        const wingRate = nearFinger
+            ? 3.0
+            : BUTTERFLIES.wingSpeed;
+
+        item.wingPhase =
+            (item.wingPhase ?? item.phase) +
+            Math.min(delta, 0.05) * wingRate;
+
+        const flap =
+            Math.sin(item.wingPhase) *
+            (nearFinger ? 0.35 : 0.90);
+
+        const shimmer =
+            0.5 + 0.5 *
+            Math.sin(
+                item.wingPhase * 0.7 +
+                item.phase
+            );
+
+        for (const wing of [
+            item.leftWing,
+            item.rightWing
+        ]) {
+
+            wing.material.iridescence =
+                0.55 + shimmer * 0.4;
+
+            wing.material.emissiveIntensity =
+                0.12 + shimmer * 0.25;
+        }
+
+        item.leftWing.group.rotation.y = flap;
+        item.rightWing.group.rotation.y = -flap;
+
+
+        // Fade in and out smoothly
+
+        item.leftWing.material.opacity =
+            item.opacity * 0.78;
+
+        item.rightWing.material.opacity =
+            item.opacity * 0.78;
+
+        item.leftWing.veinMaterial.opacity =
+            item.opacity * 0.75;
+
+        item.rightWing.veinMaterial.opacity =
+            item.opacity * 0.75;
+
+        item.bodyMaterial.opacity =
+            item.opacity;
+
+        item.antennaMaterial.opacity =
+            item.opacity;
+
+
+        // Moving golden particle trail
+
+        const positions = item.trailPositions;
+
+        for (
+            let j = positions.length - 3;
+            j >= 3;
+            j -= 3
+        ) {
+
+            positions[j] = positions[j - 3];
+
+            positions[j + 1] =
+                positions[j - 2] - delta * 0.05;
+
+            positions[j + 2] =
+                positions[j - 1];
+        }
+
+        positions[0] = item.group.position.x;
+        positions[1] = item.group.position.y;
+        positions[2] = item.group.position.z;
+
+        item.trailGeometry
+            .attributes.position.needsUpdate = true;
+
+        item.trailMaterial.opacity =
+            item.opacity * 0.55;
+    });
+}
+
+
+
+
+/* ====================================
+   CRYSTAL AWAKENING
+   DIAMOND EDITION
+   ==================================== */
+
+const DIAMOND = {
+    particlesPerFlower: 45,
+    birthDuration: 2.8,
+    activationBloom: 0.93,
+    crystalColor: 0x8ddcff,
+    silverColor: 0xe6faff
+};
+
+const diamondRandom =
+    makeSeededRandom(2036);
+
+const diamondBirths = [];
+
+const diamondWorldCenter =
+    new THREE.Vector3();
+
+const diamondCameraDirection =
+    new THREE.Vector3();
+
+const diamondCameraUp =
+    new THREE.Vector3();
+
+const diamondCameraRight =
+    new THREE.Vector3();
+
+const diamondFlightPosition =
+    new THREE.Vector3();
+
+
+// ------------------------------------
+// ICE BLUE SPARKLE TEXTURE
+// ------------------------------------
+
+function createDiamondSparkleTexture() {
+
+    const canvas = document.createElement('canvas');
+
+    canvas.width = 128;
+    canvas.height = 128;
+
+    const ctx = canvas.getContext('2d');
+
+    const gradient = ctx.createRadialGradient(
+        64, 64, 0,
+        64, 64, 64
+    );
+
+    gradient.addColorStop(
+        0, 'rgba(255,255,255,1)'
+    );
+
+    gradient.addColorStop(
+        0.10, 'rgba(235,250,255,0.95)'
+    );
+
+    gradient.addColorStop(
+        0.30, 'rgba(110,205,255,0.65)'
+    );
+
+    gradient.addColorStop(
+        1, 'rgba(70,160,255,0)'
+    );
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Four-point crystal highlight
+
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+
+    ctx.beginPath();
+
+    ctx.moveTo(64, 12);
+    ctx.lineTo(69, 59);
+    ctx.lineTo(116, 64);
+    ctx.lineTo(69, 69);
+    ctx.lineTo(64, 116);
+    ctx.lineTo(59, 69);
+    ctx.lineTo(12, 64);
+    ctx.lineTo(59, 59);
+
+    ctx.closePath();
+    ctx.fill();
+
+    const texture = new THREE.CanvasTexture(canvas);
+
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    return texture;
+}
+
+const diamondSparkleTexture =
+    createDiamondSparkleTexture();
+
+
+// ------------------------------------
+// CREATE CRYSTAL BIRTH PARTICLES
+// ------------------------------------
+
+for (let i = 0; i < butterflies.length; i++) {
+
+    const count = DIAMOND.particlesPerFlower;
+
+    const positions =
+        new Float32Array(count * 3);
+
+    const colors =
+        new Float32Array(count * 3);
+
+    const particleData = [];
+
+    for (let j = 0; j < count; j++) {
+
+        particleData.push({
+
+            angle:
+                diamondRandom() * Math.PI * 2,
+
+            radius:
+                0.25 + diamondRandom() * 0.65,
+
+            height:
+                diamondRandom() * 0.7,
+
+            speed:
+                0.7 + diamondRandom() * 1.5,
+
+            phase:
+                diamondRandom() * Math.PI * 2
+        });
+
+        const color = new THREE.Color(
+            j % 3 === 0
+                ? DIAMOND.silverColor
+                : DIAMOND.crystalColor
+        );
+
+        colors[j * 3] = color.r;
+        colors[j * 3 + 1] = color.g;
+        colors[j * 3 + 2] = color.b;
+    }
+
+    const geometry =
+        new THREE.BufferGeometry();
+
+    geometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(
+            positions, 3
+        )
+    );
+
+    geometry.setAttribute(
+        'color',
+        new THREE.BufferAttribute(
+            colors, 3
+        )
+    );
+
+    const material = new THREE.PointsMaterial({
+
+        size: 0.085,
+
+        map: diamondSparkleTexture,
+
+        vertexColors: true,
+
+        transparent: true,
+
+        opacity: 0,
+
+        depthWrite: false,
+
+        depthTest: false,
+
+        blending: THREE.NormalBlending
+    });
+
+    const particles = new THREE.Points(
+        geometry,
+        material
+    );
+
+    particles.frustumCulled = false;
+
+    particles.renderOrder = 15;
+
+    particles.visible = false;
+
+    scene.add(particles);
+
+    diamondBirths.push({
+
+        particles,
+        geometry,
+        material,
+        positions,
+        particleData,
+
+        progress: 0
+    });
+}
+
+
+// ------------------------------------
+// ADD DIAMOND JEWELS TO WING EDGES
+// ------------------------------------
+
+const diamondJewelGeometry =
+    new THREE.IcosahedronGeometry(
+        0.019, 0
+    );
+
+for (const butterfly of butterflies) {
+
+    butterfly.jewelMaterials = [];
+
+    for (const wing of [
+        butterfly.leftWing,
+        butterfly.rightWing
+    ]) {
+
+        const jewelMaterial =
+            new THREE.MeshPhysicalMaterial({
+
+                color: 0xd8f6ff,
+
+                roughness: 0.07,
+
+                metalness: 0.22,
+
+                clearcoat: 1,
+
+                iridescence: 0.9,
+
+                emissive: 0x72bfff,
+
+                emissiveIntensity: 0.25,
+
+                transparent: true,
+
+                opacity: 0,
+
+                depthWrite: false
+            });
+
+        butterfly.jewelMaterials.push(
+            jewelMaterial
+        );
+
+        const jewelLocations = [
+
+            [0.25, 0.28],
+            [0.40, 0.42],
+            [0.58, 0.49],
+            [0.74, 0.48],
+            [0.84, 0.37],
+            [0.88, 0.23],
+            [0.83, 0.09],
+
+            [0.64, -0.24],
+            [0.61, -0.40],
+            [0.51, -0.52],
+            [0.36, -0.59],
+            [0.24, -0.48]
+        ];
+
+        for (const location of jewelLocations) {
+
+            const x = location[0];
+            const y = location[1];
+
+            const z =
+                0.10 *
+                Math.sin(x * Math.PI) *
+                Math.cos(y * 1.7);
+
+            const jewel = new THREE.Mesh(
+                diamondJewelGeometry,
+                jewelMaterial
+            );
+
+            jewel.position.set(
+                x,
+                y,
+                z + 0.04
+            );
+
+            jewel.scale.setScalar(
+                0.65 + diamondRandom() * 0.55
+            );
+
+            wing.group.add(jewel);
+        }
+    }
+
+
+    // Blue crystal trail
+
+    butterfly.trailMaterial.map =
+        diamondSparkleTexture;
+
+    butterfly.trailMaterial.color.set(
+        0x9cddff
+    );
+
+    butterfly.trailMaterial.needsUpdate = true;
+}
+
+
+// ------------------------------------
+// CONTROL BUTTERFLY VISIBILITY
+// ------------------------------------
+
+function setDiamondOpacity(
+    butterfly,
+    opacity
+) {
+
+    butterfly.leftWing.material.opacity =
+        opacity * 0.84;
+
+    butterfly.rightWing.material.opacity =
+        opacity * 0.84;
+
+    butterfly.leftWing.veinMaterial.opacity =
+        opacity * 0.85;
+
+    butterfly.rightWing.veinMaterial.opacity =
+        opacity * 0.85;
+
+    butterfly.bodyMaterial.opacity =
+        opacity;
+
+    butterfly.antennaMaterial.opacity =
+        opacity;
+
+    butterfly.trailMaterial.opacity =
+        opacity * 0.5;
+
+    for (const material of
+        butterfly.jewelMaterials) {
+
+        material.opacity = opacity;
+    }
+}
+
+
+// ------------------------------------
+// DIAMOND BIRTH AND FLIGHT
+// ------------------------------------
+
+function updateDiamondBirth(
+    grow,
+    bloom,
+    time,
+    delta
+) {
+
+    const dt = Math.min(
+        Math.max(delta, 0),
+        0.05
+    );
+
+    const active =
+        grow > 0.88 &&
+        bloom >= DIAMOND.activationBloom;
+
+    plantGroup.updateMatrixWorld(true);
+
+    camera.updateMatrixWorld(true);
+
+    camera.getWorldDirection(
+        diamondCameraDirection
+    );
+
+    diamondCameraDirection.negate();
+
+    diamondCameraUp
+        .set(0, 1, 0)
+        .applyQuaternion(camera.quaternion);
+
+    diamondCameraRight
+        .set(1, 0, 0)
+        .applyQuaternion(camera.quaternion);
+
+
+    butterflies.forEach((butterfly, i) => {
+
+        const birth = diamondBirths[i];
+
+        const head =
+            flowerHeads[i % flowerHeads.length];
+
+        // Find the center of the lotus in world space
+
+        diamondWorldCenter.set(
+            0,
+            PARAMS.flowers.floretPedicel + 0.16,
+            0
+        );
+
+        head.headGroup.localToWorld(
+            diamondWorldCenter
+        );
+
+
+        // Gradual birth and disappearance
+
+        const direction = active ? 1 : -1;
+
+        birth.progress =
+            THREE.MathUtils.clamp(
+
+                birth.progress +
+                direction * dt /
+                DIAMOND.birthDuration,
+
+                0,
+                1
+            );
+
+        const p = birth.progress;
+
+
+        // STAGE A: Gather crystal particles
+
+        const gathering =
+            1 - THREE.MathUtils.smoothstep(
+                p, 0.10, 0.55
+            );
+
+        const sparkleOpacity =
+            Math.sin(
+                Math.PI *
+                THREE.MathUtils.clamp(
+                    p / 0.85, 0, 1
+                )
+            );
+
+        birth.material.opacity =
+            sparkleOpacity * 0.9;
+
+        birth.particles.visible =
+            sparkleOpacity > 0.005;
+
+
+        for (
+            let j = 0;
+            j < birth.particleData.length;
+            j++
+        ) {
+
+            const particle =
+                birth.particleData[j];
+
+            const angle =
+                particle.angle +
+                time * particle.speed;
+
+            const radius =
+                0.04 +
+                particle.radius *
+                gathering;
+
+            const index = j * 3;
+
+            birth.positions[index] =
+                diamondWorldCenter.x +
+                Math.cos(angle) * radius;
+
+            birth.positions[index + 1] =
+                diamondWorldCenter.y +
+                particle.height * gathering +
+                Math.sin(
+                    time * 2 + particle.phase
+                ) * 0.035;
+
+            birth.positions[index + 2] =
+                diamondWorldCenter.z +
+                Math.sin(angle) * radius;
+        }
+
+        birth.geometry.attributes
+            .position.needsUpdate = true;
+
+
+        // STAGE B: Form the butterfly
+
+        const formation =
+            THREE.MathUtils.smoothstep(
+                p, 0.30, 0.75
+            );
+
+        const flight =
+            THREE.MathUtils.smoothstep(
+                p, 0.55, 1.0
+            );
+
+        butterfly.group.visible =
+            formation > 0.01;
+
+        butterfly.group.scale.setScalar(
+            BUTTERFLIES.size *
+            Math.max(0.01, formation)
+        );
+
+        setDiamondOpacity(
+            butterfly,
+            formation
+        );
+
+
+        // STAGE C: Emerge from the flower
+
+        if (p < 1) {
+
+            diamondFlightPosition.copy(
+                butterfly.group.position
+            );
+
+            butterfly.group.position.copy(
+                diamondWorldCenter
+            );
+
+            butterfly.group.position.addScaledVector(
+                diamondCameraUp,
+                formation * 0.32
+            );
+
+            butterfly.group.position.addScaledVector(
+                diamondCameraDirection,
+                formation * 0.40
+            );
+
+            butterfly.group.position.lerp(
+                diamondFlightPosition,
+                flight
+            );
+
+
+            // Slowly unfold the crystal wings
+
+            const unfold =
+                (1 - formation) * 1.2;
+
+            butterfly.leftWing.group.rotation.y +=
+                unfold;
+
+            butterfly.rightWing.group.rotation.y -=
+                unfold;
+        }
+
+
+        // STAGE D: Keep butterflies visible
+
+        const followingFinger =
+            i === 0 &&
+            butterflyTip.active &&
+            rightHandSeen &&
+            p >= 0.99;
+
+        if (!followingFinger &&
+            formation > 0.01) {
+
+            butterfly.group.position.addScaledVector(
+                diamondCameraDirection,
+                flight * 0.30
+            );
+        }
+
+
+        // Hide incomplete particle trails
+
+        butterfly.trail.visible =
+            flight > 0.20 &&
+            formation > 0.1;
+
+        butterfly.trailMaterial.opacity =
+            flight * formation * 0.55;
+
+
+        // Animated crystal reflections
+
+        const shimmer =
+            0.5 +
+            0.5 * Math.sin(
+                time * 4 + i * 2
+            );
+
+        for (const material of
+            butterfly.jewelMaterials) {
+
+            material.emissiveIntensity =
+                0.15 + shimmer * 0.45;
+        }
+
+
+        // Final disappearance
+
+        if (p <= 0.001) {
+
+            butterfly.group.visible = false;
+
+            butterfly.trail.visible = false;
+
+            birth.particles.visible = false;
+        }
+    });
+}
+
+
+const clock = new THREE.Clock();
+let lastHandRead = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const deltaSeconds = Math.min(clock.getDelta(), 0.5);
+  const elapsedSeconds = clock.getElapsedTime();
+
+  // track hands even in debug mode so the overlay always shows what
+  // MediaPipe sees (control values only apply in live mode)
+  if (elapsedSeconds - lastHandRead > 1 / 30) {
+    readHands();
+    lastHandRead = elapsedSeconds;
+  }
+
+  let targetGrow, targetBloom;
+  if (debugEnabled) {
+    targetGrow = PARAMS.debug.growValue;
+    targetBloom = pinnedBloom !== null ? pinnedBloom :
+      0.5 - 0.5 * Math.cos(
+        (elapsedSeconds / PARAMS.debug.bloomCycleSeconds) * Math.PI * 2);
+  } else {
+    // grow hits max at growFullAt (e.g. 0.75) so you don't need a full spread
+    targetGrow = THREE.MathUtils.clamp(
+      rawControl.grow / PARAMS.interaction.growFullAt, 0, 1);
+    targetBloom = rawControl.bloom;
+  }
+
+  // lag filter — time-based, so any framerate feels the same
+  const alpha = 1 - Math.exp(-deltaSeconds / PARAMS.interaction.smoothingSeconds);
+  smoothControl.grow += (targetGrow - smoothControl.grow) * alpha;
+  smoothControl.bloom += (targetBloom - smoothControl.bloom) * alpha;
+
+  applyGrow(smoothControl.grow);
+  applyBloom(smoothControl.bloom);
+
+  plantGroup.rotation.z = Math.sin(elapsedSeconds * 0.3) * 0.02;
+
+
+  updateLotusAwakening(
+      smoothControl.grow,
+      smoothControl.bloom,
+      elapsedSeconds
+  );
+
+
+  updateLotusNature(
+      smoothControl.grow,
+      smoothControl.bloom,
+      elapsedSeconds
+  );
+
+
+  orbitControls.update();
+
+  updateGoldenButterflies(
+      smoothControl.grow,
+      smoothControl.bloom,
+      elapsedSeconds,
+      deltaSeconds
+  );
+
+  updateDiamondBirth(
+      smoothControl.grow,
+      smoothControl.bloom,
+      elapsedSeconds,
+      deltaSeconds
+  );
+
+
+
+  renderer.render(scene, camera);
+
+  if (hudVisible) {
+    hud.textContent =
+      `mode:  ${debugEnabled ? (pinnedBloom !== null ? 'DEBUG (pinned)' : 'DEBUG (auto-cycle)') : 'LIVE HANDS'}` +
+      `   [D] toggle  [H] hide  [1/2/3] pin  [0] cycle  drag=orbit\n` +
+      `grow:  ${smoothControl.grow.toFixed(2)}  (left hand)\n` +
+      `bloom: ${smoothControl.bloom.toFixed(2)}  (right hand — ${bloomStageName(smoothControl.bloom)})\n` +
+      `hands: L${leftHandSeen ? '✓' : '·'} R${rightHandSeen ? '✓' : '·'}  tracker: ${trackerStatus}`;
+  }
+}
+animate();
+</script>
+
+<style>
+
+.garden-navigation {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    z-index: 99999;
+
+    display: flex;
+    gap: 10px;
+
+    font-family: Arial, sans-serif;
+}
+
+.garden-navigation a,
+.garden-navigation button {
+
+    background: rgba(12, 24, 19, 0.82);
+    color: #f3e6d0;
+
+    border: 1px solid rgba(220, 205, 170, 0.4);
+    border-radius: 30px;
+
+    padding: 12px 18px;
+
+    font-size: 12px;
+    text-decoration: none;
+    cursor: pointer;
+
+    backdrop-filter: blur(12px);
+
+    transition: background 0.25s ease;
+}
+
+.garden-navigation a:hover,
+.garden-navigation button:hover {
+
+    background: rgba(65, 90, 70, 0.95);
+}
+
+</style>
+
+<div class="garden-navigation">
+
+    <a href="index.html">
+        &#8592; Back to Garden
+    </a>
+
+    <button id="gardenFullscreen">
+        Fullscreen
+    </button>
+
+</div>
+
+<script>
+
+document.getElementById("gardenFullscreen")
+.addEventListener("click", async () => {
+
+    try {
+
+        if (!document.fullscreenElement) {
+
+            await document.documentElement
+                .requestFullscreen();
+
+        } else {
+
+            await document.exitFullscreen();
+
+        }
+
+    } catch (error) {
+
+        console.warn(error);
+    }
+
+});
+
+</script>
+
+</body>
+</html>
+
+
